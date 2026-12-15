@@ -154,3 +154,37 @@ def test_current_topic(client):
 
     empty = client.post("/progress/subject", json={"name": "Empty", "total_hours": 1, "topics": []})
     assert empty.json()["subject"]["current_topic"] == "No topics yet"
+
+
+def api_gateway_event(method, path, body=None):
+    import json as _json
+    return {
+        "resource": "/{proxy+}", "path": path, "httpMethod": method,
+        "headers": {"content-type": "application/json", "host": "abc.execute-api.ap-south-1.amazonaws.com"},
+        "multiValueHeaders": {}, "queryStringParameters": None, "multiValueQueryStringParameters": None,
+        "pathParameters": {"proxy": path.lstrip("/")}, "stageVariables": None,
+        "requestContext": {"resourcePath": "/{proxy+}", "httpMethod": method, "path": "/Prod" + path,
+                           "stage": "Prod", "requestId": "test", "identity": {"sourceIp": "127.0.0.1"}},
+        "body": _json.dumps(body) if body is not None else None, "isBase64Encoded": False,
+    }
+
+
+def test_lambda_handler_serves_progress_and_saves_to_tmp(tmp_path, monkeypatch):
+    """The SAM template points Lambda at main.handler; exercise it with API Gateway events."""
+    monkeypatch.delenv("SYLLABUS_PATH", raising=False)
+    monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "vidya")
+    store = tmp_path / "syllabus.json"
+    import main
+    monkeypatch.setattr(main, "_default_store", lambda: store)
+    importlib.reload(main)
+    monkeypatch.setattr(main, "SYLLABUS_PATH", store)
+
+    res = main.handler(api_gateway_event("GET", "/progress"), None)
+    assert res["statusCode"] == 200
+    subjects = json.loads(res["body"])["subjects"]
+    assert subjects
+
+    add = main.handler(api_gateway_event("POST", "/progress/subject",
+                                         {"name": "Compilers", "total_hours": 10, "topics": ["Parsing"]}), None)
+    assert add["statusCode"] == 200
+    assert "Compilers" in store.read_text()
