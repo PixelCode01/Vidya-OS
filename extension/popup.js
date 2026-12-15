@@ -1,4 +1,47 @@
-const API_BASE = "http://127.0.0.1:3000";
+const DEFAULT_API_BASE = "http://127.0.0.1:3000";
+let apiBase = DEFAULT_API_BASE;
+
+const progressContainer = document.getElementById("progress-container");
+const expanded = new Set(); // subject ids whose topic list is open
+
+// ---- Helpers ----
+
+// Build an element. Strings always go in as text, never as HTML: topic names,
+// video titles and model answers are not trusted markup.
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [key, value] of Object.entries(props)) {
+    if (value === undefined || value === null || value === false) continue;
+    if (key === "class") node.className = value;
+    else if (key === "text") node.textContent = value;
+    else if (key === "dataset") Object.assign(node.dataset, value);
+    else if (key === "style") node.style.cssText = value;
+    else node.setAttribute(key, value);
+  }
+  for (const child of children.flat(Infinity)) {
+    if (child === null || child === undefined || child === false) continue;
+    node.append(child instanceof Node ? child : document.createTextNode(String(child)));
+  }
+  return node;
+}
+
+async function api(path, options = {}) {
+  const res = await fetch(apiBase + path, {
+    ...options,
+    headers: options.body ? { "Content-Type": "application/json" } : undefined,
+  });
+  let data = null;
+  try { data = await res.json(); } catch { /* empty or non-JSON body */ }
+  if (!res.ok) {
+    const message = (data && (data.detail || data.answer)) || `Request failed (${res.status})`;
+    throw new Error(typeof message === "string" ? message : "Invalid request");
+  }
+  return data;
+}
+
+function spinner() {
+  return el("div", { class: "loading-state" }, el("div", { class: "spinner" }));
+}
 
 // ---- Tab switching ----
 
@@ -13,318 +56,286 @@ document.querySelectorAll(".tab").forEach(tab => {
 
 // ---- Progress ----
 
-async function loadProgress() {
-  const container = document.getElementById("progress-container");
-  try {
-    const res = await fetch(`${API_BASE}/progress`);
-    if (!res.ok) throw new Error("backend down");
-    const data = await res.json();
-    renderProgress(data, container);
-  } catch {
-    container.innerHTML = `
-      <div class="error-state">
-        <span class="error-icon">⚡</span>
-        <p>Backend offline. Run <code>uvicorn main:app --port 3000</code></p>
-      </div>`;
-  }
-}
-
 function statusIcon(status) {
   if (status === "completed") return "✓";
   if (status === "in_progress") return "▶";
   return "○";
 }
 
-function renderProgress(data, container) {
-  container.innerHTML = "";
+function topicRow(subject, topic) {
+  const button = (action, label, title) =>
+    el("button", { class: `t-btn ${action}-btn`, title, dataset: { action } }, label);
 
-  data.subjects.forEach(subject => {
-    const statusClass = subject.percent >= 80 ? "high" : subject.percent >= 40 ? "mid" : "low";
-    const card = document.createElement("div");
-    card.className = "subject-card";
-    card.dataset.subjectId = subject.id;
+  return el("div", { class: "topic-row", dataset: { topic: topic.name, status: topic.status } },
+    el("span", { class: `topic-icon ${topic.status}`, text: statusIcon(topic.status) }),
+    el("span", { class: "topic-name", text: topic.name }),
+    el("div", { class: "topic-actions" },
+      topic.status !== "completed" && button("done", "✓", "Mark done"),
+      topic.status !== "in_progress" && button("active", "▶", "Mark active"),
+      topic.status !== "not_started" && button("reset", "↺", "Reset"),
+      button("remove-topic", "✕", "Remove topic")));
+}
 
-    // Topic rows HTML
-    const topicRows = subject.topics.map(topic => `
-      <div class="topic-row" data-topic="${topic.name}" data-subject="${subject.id}" data-status="${topic.status}">
-        <span class="topic-icon ${topic.status}">${statusIcon(topic.status)}</span>
-        <span class="topic-name">${topic.name}</span>
-        <div class="topic-actions">
-          ${topic.status !== "completed"   ? `<button class="t-btn done-btn"    title="Mark done">✓</button>` : ""}
-          ${topic.status !== "in_progress" ? `<button class="t-btn active-btn"  title="Mark active">▶</button>` : ""}
-          ${topic.status !== "not_started" ? `<button class="t-btn reset-btn"   title="Reset">↺</button>` : ""}
-        </div>
-      </div>`).join("");
+function subjectCard(subject) {
+  const level = subject.percent >= 80 ? "high" : subject.percent >= 40 ? "mid" : "low";
+  const open = expanded.has(subject.id);
 
-    card.innerHTML = `
-      <div class="subject-header" data-toggle="${subject.id}">
-        <div class="subject-title-row">
-          <span class="subject-name">${subject.name}</span>
-          <span class="subject-pct ${statusClass}">${subject.percent}%</span>
-        </div>
-        <div class="progress-bar-track">
-          <div class="progress-bar-fill ${statusClass}" style="width: ${subject.percent}%"></div>
-        </div>
-        <div class="subject-meta">
-          <span>${subject.completed_hours}/${subject.total_hours} hrs</span>
-          <span class="current-topic">▶ ${subject.current_topic}</span>
-          <span class="expand-hint">↕ topics</span>
-        </div>
-      </div>
-      <div class="topic-list hidden" id="topics-${subject.id}">
-        ${topicRows}
-        <div class="add-topic-row">
-          <input type="text" class="add-topic-input" placeholder="New topic..." id="new-topic-${subject.id}" />
-          <button class="t-btn add-topic-btn" data-subject="${subject.id}" title="Add topic">+</button>
-        </div>
-      </div>`;
+  return el("div", { class: "subject-card", dataset: { subjectId: subject.id } },
+    el("div", { class: "subject-header", dataset: { action: "toggle" } },
+      el("div", { class: "subject-title-row" },
+        el("span", { class: "subject-name", text: subject.name }),
+        el("span", { class: `subject-pct ${level}`, text: `${subject.percent}%` })),
+      el("div", { class: "progress-bar-track" },
+        el("div", { class: `progress-bar-fill ${level}`, style: `width: ${subject.percent}%` })),
+      el("div", { class: "subject-meta" },
+        el("span", { text: `${subject.completed_hours}/${subject.total_hours} hrs` }),
+        el("span", { class: "current-topic", text: `▶ ${subject.current_topic}` }),
+        el("span", { class: "expand-hint", text: open ? "↑ hide" : "↓ topics" }))),
+    el("div", { class: `topic-list${open ? "" : " hidden"}` },
+      subject.topics.map(topic => topicRow(subject, topic)),
+      el("form", { class: "add-topic-row", dataset: { action: "add-topic" } },
+        el("input", { type: "text", class: "add-topic-input", placeholder: "New topic...", maxlength: "200" }),
+        el("button", { type: "submit", class: "t-btn add-topic-btn", title: "Add topic" }, "+")),
+      el("button", { class: "delete-subject-btn", dataset: { action: "delete-subject" } }, "Delete subject")));
+}
 
-    container.appendChild(card);
-  });
+function showProgressError(message) {
+  progressContainer.replaceChildren(
+    el("div", { class: "error-state" },
+      el("span", { class: "error-icon", text: "⚡" }),
+      el("p", null, message)));
+}
 
-  // Expand/collapse on header click
-  container.querySelectorAll(".subject-header").forEach(header => {
-    header.addEventListener("click", e => {
-      if (e.target.closest(".topic-actions") || e.target.closest(".add-topic-row")) return;
-      const id = header.dataset.toggle;
-      document.getElementById(`topics-${id}`).classList.toggle("hidden");
-    });
-  });
+async function loadProgress() {
+  progressContainer.replaceChildren(spinner());
+  try {
+    const data = await api("/progress");
+    if (!data.subjects.length) {
+      progressContainer.replaceChildren(
+        el("p", { class: "placeholder-hint", text: "No subjects yet. Add one from the + Add tab." }));
+      return;
+    }
+    progressContainer.replaceChildren(...data.subjects.map(subjectCard));
+  } catch {
+    showProgressError(el("span", null,
+      `Can't reach the backend at ${apiBase}. Start it with `,
+      el("code", { text: "uvicorn main:app --port 3000" }),
+      " or change the URL in the + Add tab."));
+  }
+}
 
-  // Topic action buttons (mark done / active / reset)
-  container.querySelectorAll(".topic-row").forEach(row => {
-    row.querySelectorAll(".t-btn").forEach(btn => {
-      btn.addEventListener("click", async e => {
-        e.stopPropagation();
-        const subjectId = row.dataset.subject;
-        const topicName = row.dataset.topic;
-        let newStatus = "not_started";
-        if (btn.classList.contains("done-btn"))   newStatus = "completed";
-        if (btn.classList.contains("active-btn")) newStatus = "in_progress";
+function replaceCard(subject) {
+  const old = progressContainer.querySelector(`[data-subject-id="${CSS.escape(subject.id)}"]`);
+  const card = subjectCard(subject);
+  if (old) old.replaceWith(card); else progressContainer.append(card);
+}
 
-        btn.disabled = true;
-        try {
-          const res = await fetch(`${API_BASE}/progress/topic`, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ subject_id: subjectId, topic_name: topicName, status: newStatus }),
-          });
-          if (!res.ok) throw new Error();
-          // Re-render just that subject card with updated data
-          const updated = await res.json();
-          replaceSubjectCard(updated.subject, document.getElementById("progress-container"));
-        } catch {
-          btn.disabled = false;
-        }
+// One delegated handler for every card, including ones added later.
+progressContainer.addEventListener("click", async e => {
+  const target = e.target.closest("[data-action]");
+  if (!target || target.dataset.action === "add-topic") return;
+  const card = target.closest(".subject-card");
+  if (!card) return;
+  const subjectId = card.dataset.subjectId;
+  const action = target.dataset.action;
+
+  if (action === "toggle") {
+    expanded.has(subjectId) ? expanded.delete(subjectId) : expanded.add(subjectId);
+    card.querySelector(".topic-list").classList.toggle("hidden");
+    card.querySelector(".expand-hint").textContent = expanded.has(subjectId) ? "↑ hide" : "↓ topics";
+    return;
+  }
+
+  e.stopPropagation();
+  target.disabled = true;
+  try {
+    if (action === "delete-subject") {
+      const name = card.querySelector(".subject-name").textContent;
+      if (!confirm(`Delete "${name}" and all its topics?`)) { target.disabled = false; return; }
+      await api(`/progress/subject/${encodeURIComponent(subjectId)}`, { method: "DELETE" });
+      expanded.delete(subjectId);
+      card.remove();
+      if (!progressContainer.querySelector(".subject-card")) loadProgress();
+      return;
+    }
+
+    const topicName = target.closest(".topic-row").dataset.topic;
+    let result;
+    if (action === "remove-topic") {
+      const query = new URLSearchParams({ subject_id: subjectId, topic_name: topicName });
+      result = await api(`/progress/topic?${query}`, { method: "DELETE" });
+    } else {
+      const status = { done: "completed", active: "in_progress", reset: "not_started" }[action];
+      result = await api("/progress/topic", {
+        method: "PATCH",
+        body: JSON.stringify({ subject_id: subjectId, topic_name: topicName, status }),
       });
-    });
-  });
-
-  // Add topic buttons
-  container.querySelectorAll(".add-topic-btn").forEach(btn => {
-    btn.addEventListener("click", async e => {
-      e.stopPropagation();
-      const subjectId = btn.dataset.subject;
-      const input = document.getElementById(`new-topic-${subjectId}`);
-      const name = input.value.trim();
-      if (!name) return;
-
-      btn.disabled = true;
-      try {
-        const res = await fetch(`${API_BASE}/progress/topic?subject_id=${encodeURIComponent(subjectId)}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name }),
-        });
-        if (!res.ok) throw new Error();
-        const updated = await res.json();
-        replaceSubjectCard(updated.subject, document.getElementById("progress-container"));
-      } catch {
-        btn.disabled = false;
-      }
-    });
-  });
-}
-
-function replaceSubjectCard(subject, container) {
-  const existing = container.querySelector(`[data-subject-id="${subject.id}"]`);
-  const wasExpanded = existing && !existing.querySelector(".topic-list").classList.contains("hidden");
-
-  const tmp = document.createElement("div");
-  renderProgress({ subjects: [subject] }, tmp);
-  const newCard = tmp.firstChild;
-
-  if (wasExpanded) {
-    newCard.querySelector(".topic-list").classList.remove("hidden");
+    }
+    replaceCard(result.subject);
+  } catch (err) {
+    target.disabled = false;
+    target.title = err.message;
   }
+});
 
-  if (existing) {
-    container.replaceChild(newCard, existing);
-  } else {
-    container.appendChild(newCard);
+progressContainer.addEventListener("submit", async e => {
+  e.preventDefault();
+  const form = e.target;
+  const input = form.querySelector("input");
+  const name = input.value.trim();
+  if (!name) return;
+  const subjectId = form.closest(".subject-card").dataset.subjectId;
+  const button = form.querySelector("button");
+  button.disabled = true;
+  try {
+    const result = await api(`/progress/topic?subject_id=${encodeURIComponent(subjectId)}`, {
+      method: "POST",
+      body: JSON.stringify({ name }),
+    });
+    replaceCard(result.subject);
+    progressContainer.querySelector(`[data-subject-id="${CSS.escape(subjectId)}"] .add-topic-input`)?.focus();
+  } catch (err) {
+    button.disabled = false;
+    input.setCustomValidity(err.message);
+    input.reportValidity();
+    input.addEventListener("input", () => input.setCustomValidity(""), { once: true });
   }
+});
 
-  // Re-attach listeners to the new card
-  newCard.querySelector(".subject-header").addEventListener("click", e => {
-    if (e.target.closest(".topic-actions") || e.target.closest(".add-topic-row")) return;
-    newCard.querySelector(".topic-list").classList.toggle("hidden");
-  });
+document.getElementById("refresh-btn").addEventListener("click", loadProgress);
 
-  newCard.querySelectorAll(".topic-row .t-btn").forEach(btn => {
-    btn.addEventListener("click", async e => {
-      e.stopPropagation();
-      const row = btn.closest(".topic-row");
-      const subjectId = row.dataset.subject;
-      const topicName = row.dataset.topic;
-      let newStatus = "not_started";
-      if (btn.classList.contains("done-btn"))   newStatus = "completed";
-      if (btn.classList.contains("active-btn")) newStatus = "in_progress";
-      btn.disabled = true;
-      try {
-        const res = await fetch(`${API_BASE}/progress/topic`, {
-          method: "PATCH",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ subject_id: subjectId, topic_name: topicName, status: newStatus }),
-        });
-        if (!res.ok) throw new Error();
-        const updated = await res.json();
-        replaceSubjectCard(updated.subject, container);
-      } catch { btn.disabled = false; }
-    });
-  });
-
-  newCard.querySelectorAll(".add-topic-btn").forEach(btn => {
-    btn.addEventListener("click", async e => {
-      e.stopPropagation();
-      const subjectId = btn.dataset.subject;
-      const input = document.getElementById(`new-topic-${subjectId}`);
-      const name = input.value.trim();
-      if (!name) return;
-      btn.disabled = true;
-      try {
-        const res = await fetch(`${API_BASE}/progress/topic?subject_id=${encodeURIComponent(subjectId)}`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ name }),
-        });
-        if (!res.ok) throw new Error();
-        const updated = await res.json();
-        replaceSubjectCard(updated.subject, container);
-      } catch { btn.disabled = false; }
-    });
-  });
-}
-
-// ---- Add Subject form ----
+// ---- Add subject ----
 
 document.getElementById("add-subject-form").addEventListener("submit", async e => {
   e.preventDefault();
-  const name   = document.getElementById("subject-name").value.trim();
-  const hours  = parseInt(document.getElementById("subject-hours").value);
-  const raw    = document.getElementById("subject-topics").value.trim();
-  const topics = raw ? raw.split("\n").map(t => t.trim()).filter(Boolean) : [];
+  const form = e.target;
+  const name = document.getElementById("subject-name").value.trim();
+  const hours = parseInt(document.getElementById("subject-hours").value, 10);
+  const topics = document.getElementById("subject-topics").value
+    .split("\n").map(t => t.trim()).filter(Boolean);
 
-  const btn    = document.getElementById("add-subject-btn");
+  const button = document.getElementById("add-subject-btn");
   const result = document.getElementById("add-result");
-
-  btn.disabled = true;
+  button.disabled = true;
   result.textContent = "";
 
   try {
-    const res = await fetch(`${API_BASE}/progress/subject`, {
+    await api("/progress/subject", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ name, total_hours: hours, topics }),
     });
-
-    if (!res.ok) throw new Error();
     result.className = "add-result success";
-    result.textContent = `"${name}" added successfully.`;
-    e.target.reset();
-
-    // Reload progress tab to show the new subject
-    const container = document.getElementById("progress-container");
-    container.innerHTML = `<div class="loading-state"><div class="spinner"></div></div>`;
+    result.textContent = `"${name}" added.`;
+    form.reset();
     loadProgress();
-  } catch {
+  } catch (err) {
     result.className = "add-result error";
-    result.textContent = "Failed to add subject. Is the backend running?";
+    result.textContent = `Couldn't add the subject: ${err.message}`;
   }
+  button.disabled = false;
+});
 
-  btn.disabled = false;
+// ---- Backend URL setting ----
+
+const apiInput = document.getElementById("api-base");
+const settingsResult = document.getElementById("settings-result");
+
+document.getElementById("settings-form").addEventListener("submit", async e => {
+  e.preventDefault();
+  let value = apiInput.value.trim().replace(/\/+$/, "") || DEFAULT_API_BASE;
+  try {
+    const url = new URL(value);
+    if (!/^https?:$/.test(url.protocol)) throw new Error();
+  } catch {
+    settingsResult.className = "add-result error";
+    settingsResult.textContent = "Enter a full http:// or https:// URL.";
+    return;
+  }
+  apiBase = value;
+  apiInput.value = value;
+  await chrome.storage.sync.set({ apiBase: value });
+  try {
+    const health = await api("/health");
+    settingsResult.className = "add-result success";
+    settingsResult.textContent = health.api_key_set
+      ? "Saved. Backend is up."
+      : "Saved. Backend is up, but GEMINI_API_KEY isn't set there.";
+  } catch {
+    settingsResult.className = "add-result error";
+    settingsResult.textContent = "Saved, but the backend didn't answer at that URL.";
+  }
+  loadProgress();
 });
 
 // ---- Ask AI ----
 
+const questionInput = document.getElementById("question-input");
+const answerBox = document.getElementById("answer-box");
+const sendBtn = document.getElementById("send-btn");
+
+async function getVideoContext(tab) {
+  const context = { videoTitle: "YouTube Lecture", timestamp: "00:00" };
+  if (!tab?.url?.includes("youtube.com/watch")) return context;
+  try {
+    const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] });
+    if (result?.result) {
+      context.videoTitle = result.result.videoTitle || context.videoTitle;
+      context.timestamp = result.result.timestamp || context.timestamp;
+    }
+  } catch { /* page not ready or not allowed; use defaults */ }
+  return context;
+}
+
 async function askQuestion() {
-  const questionInput = document.getElementById("question-input");
   const question = questionInput.value.trim();
   if (!question) return;
 
-  const answerBox = document.getElementById("answer-box");
-  const sendBtn = document.getElementById("send-btn");
-
   answerBox.className = "answer-box loading";
-  answerBox.innerHTML = `<div class="spinner"></div><span>Analyzing frame with Gemini...</span>`;
+  answerBox.replaceChildren(el("div", { class: "spinner" }), el("span", { text: "Analyzing frame with Gemini..." }));
   sendBtn.disabled = true;
 
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    let videoTitle = "YouTube Lecture";
-    let timestamp = "00:00";
+    const { videoTitle, timestamp } = await getVideoContext(tab);
 
-    if (tab && tab.url && tab.url.includes("youtube.com/watch")) {
-      try {
-        const results = await chrome.scripting.executeScript({
-          target: { tabId: tab.id },
-          files: ["content.js"],
-        });
-        if (results?.[0]?.result) {
-          videoTitle = results[0].result.videoTitle || videoTitle;
-          timestamp  = results[0].result.timestamp  || timestamp;
-        }
-      } catch {}
-    }
-
-    let imageDataUrl = "";
+    let image = "";
     try {
-      imageDataUrl = await chrome.tabs.captureVisibleTab(null, { format: "jpeg", quality: 50 });
-    } catch {}
+      image = await chrome.tabs.captureVisibleTab(null, { format: "jpeg", quality: 50 });
+    } catch { /* e.g. chrome:// pages can't be captured; ask without a screenshot */ }
 
-    const res = await fetch(`${API_BASE}/ask`, {
+    const data = await api("/ask", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ video_title: videoTitle, timestamp, user_question: question, image: imageDataUrl }),
+      body: JSON.stringify({ video_title: videoTitle, timestamp, user_question: question, image }),
     });
 
-    if (!res.ok) throw new Error();
-    const data = await res.json();
-
+    const shortTitle = videoTitle.length > 32 ? videoTitle.slice(0, 32) + "…" : videoTitle;
     answerBox.className = "answer-box success";
-    answerBox.innerHTML = `
-      <div class="answer-meta">
-        <span class="tag">📺 ${videoTitle.slice(0, 32)}${videoTitle.length > 32 ? "…" : ""}</span>
-        <span class="tag">⏱ ${timestamp}</span>
-        <span class="tag gemini-tag">✦ Gemini</span>
-      </div>
-      <p class="answer-text">${data.answer}</p>`;
-  } catch {
+    answerBox.replaceChildren(
+      el("div", { class: "answer-meta" },
+        el("span", { class: "tag", text: `📺 ${shortTitle}` }),
+        el("span", { class: "tag", text: `⏱ ${timestamp}` }),
+        !image && el("span", { class: "tag", text: "no screenshot" }),
+        el("span", { class: "tag gemini-tag", text: "✦ Gemini" })),
+      el("p", { class: "answer-text", text: data.answer }));
+    questionInput.value = "";
+  } catch (err) {
     answerBox.className = "answer-box error";
-    answerBox.innerHTML = `<p>Could not reach Vidya-OS backend on port 3000.</p>`;
+    const message = err instanceof TypeError ? `Could not reach the backend at ${apiBase}.` : err.message;
+    answerBox.replaceChildren(el("p", { text: message }));
   }
 
   sendBtn.disabled = false;
-  questionInput.value = "";
 }
 
-document.getElementById("send-btn").addEventListener("click", askQuestion);
-document.getElementById("question-input").addEventListener("keydown", e => {
+sendBtn.addEventListener("click", askQuestion);
+questionInput.addEventListener("keydown", e => {
   if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); askQuestion(); }
 });
-document.getElementById("refresh-btn").addEventListener("click", () => {
-  document.getElementById("progress-container").innerHTML = `<div class="loading-state"><div class="spinner"></div></div>`;
+
+// ---- Init ----
+
+chrome.storage.sync.get({ apiBase: DEFAULT_API_BASE }).then(({ apiBase: saved }) => {
+  apiBase = saved;
+  apiInput.value = saved;
   loadProgress();
 });
-
-// Init
-loadProgress();

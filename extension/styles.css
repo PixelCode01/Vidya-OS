@@ -385,3 +385,20 @@ body {
 }
 
 @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+
+/* ---- Remove buttons and settings ---- */
+.remove-topic-btn { color: var(--text-muted); }
+.remove-topic-btn:hover { color: var(--red); }
+
+.delete-subject-btn {
+  margin: 8px 0 0 12px;
+  padding: 4px 0;
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  font-size: 11px;
+  cursor: pointer;
+}
+.delete-subject-btn:hover { color: var(--red); }
+
+.settings-header { margin-top: 18px; }
