@@ -73,7 +73,13 @@ function topicRow(subject, topic) {
       topic.status !== "completed" && button("done", "✓", "Mark done"),
       topic.status !== "in_progress" && button("active", "▶", "Mark active"),
       topic.status !== "not_started" && button("reset", "↺", "Reset"),
+      button("find", "🔍", "Find lectures on YouTube"),
       button("remove-topic", "✕", "Remove topic")));
+}
+
+function youtubeSearchUrl(subjectName, topicName) {
+  const query = `${topicName} ${subjectName} lecture`;
+  return `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
 }
 
 function subjectCard(subject) {
@@ -147,6 +153,14 @@ progressContainer.addEventListener("click", async e => {
   }
 
   e.stopPropagation();
+
+  if (action === "find") {
+    const subjectName = card.querySelector(".subject-name").textContent;
+    const topicName = target.closest(".topic-row").dataset.topic;
+    chrome.tabs.create({ url: youtubeSearchUrl(subjectName, topicName) });
+    return;
+  }
+
   target.disabled = true;
   try {
     if (action === "delete-subject") {

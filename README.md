@@ -40,7 +40,7 @@ Then load the extension:
 
 ## Using it
 
-**Progress:** click a subject to see its topics. ✓ marks a topic done, ▶ in progress, ↺ resets it and ✕ removes it. You can add topics at the bottom of the list or delete the subject.
+**Progress:** click a subject to see its topics. ✓ marks a topic done, ▶ in progress, ↺ resets it, 🔍 searches YouTube for lectures on it and ✕ removes it. You can add topics at the bottom of the list or delete the subject.
 
 **+ Add:** create a subject with a name, total hours and topics (one per line). This tab also has the backend URL setting, used when the backend isn't on `http://127.0.0.1:3000`. Saving it checks the connection and tells you if the server has no Gemini key.
 
