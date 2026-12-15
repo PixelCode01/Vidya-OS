@@ -17,7 +17,7 @@
   --gemini-blue: #4285f4;
   --text-primary: #e8e8f0;
   --text-secondary: #8888a0;
-  --text-muted: #55556a;
+  --text-muted: #8484a0;
   --radius: 10px;
   --radius-sm: 6px;
 }
@@ -56,6 +56,7 @@ body {
   box-shadow: 0 0 14px var(--accent-glow);
 }
 
+h1.logo-text { margin: 0; }
 .logo-text {
   font-weight: 700; font-size: 14px;
   background: linear-gradient(to right, #c4b5fd, var(--accent));
