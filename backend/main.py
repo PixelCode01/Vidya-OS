@@ -8,7 +8,7 @@ from uuid import uuid4
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from mangum import Mangum
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from google import genai
 from google.genai import types
@@ -22,18 +22,36 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-SYLLABUS_PATH = Path(__file__).parent / "mock_syllabus.json"
-GEMINI_MODEL = "gemini-3.6-flash"
+SEED_PATH = Path(__file__).parent / "mock_syllabus.json"
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
+
+
+def _default_store() -> Path:
+    # On Lambda the code directory is read-only, so writing back to
+    # mock_syllabus.json failed on every update. /tmp is the writable spot.
+    if os.getenv("AWS_LAMBDA_FUNCTION_NAME"):
+        return Path("/tmp/syllabus.json")
+    return SEED_PATH
+
+
+SYLLABUS_PATH = Path(os.getenv("SYLLABUS_PATH") or _default_store())
 
 # Load syllabus into memory at startup so updates are instant
 # and we don't hammer the disk on every request.
-with open(SYLLABUS_PATH) as f:
+with open(SYLLABUS_PATH if SYLLABUS_PATH.exists() else SEED_PATH) as f:
     _syllabus: dict = json.load(f)
 
 
 def save_syllabus():
     with open(SYLLABUS_PATH, "w") as f:
         json.dump(_syllabus, f, indent=2)
+
+
+def recalc_hours(subject: dict) -> None:
+    """Each topic counts as an equal share of the subject's hours."""
+    topics = subject["topics"]
+    done = sum(1 for t in topics if t["status"] == "completed")
+    subject["completed_hours"] = round(done / len(topics) * subject["total_hours"]) if topics else 0
 
 
 def build_summary(subject: dict) -> dict:
@@ -77,11 +95,11 @@ class TopicUpdate(BaseModel):
     status: str  # "completed" | "in_progress" | "not_started"
 
 class NewTopic(BaseModel):
-    name: str
+    name: str = Field(min_length=1)
 
 class NewSubject(BaseModel):
-    name: str
-    total_hours: int
+    name: str = Field(min_length=1)
+    total_hours: int = Field(gt=0)
     topics: List[str]  # list of topic names to seed the subject with
 
 
@@ -115,11 +133,7 @@ async def update_topic(req: TopicUpdate):
     old_status = topic["status"]
     topic["status"] = req.status
 
-    # Recalculate completed_hours by counting completed topics proportionally.
-    # Each topic is assumed to consume equal share of the subject's total hours.
-    topic_count = len(subject["topics"])
-    completed_count = sum(1 for t in subject["topics"] if t["status"] == "completed")
-    subject["completed_hours"] = round((completed_count / topic_count) * subject["total_hours"])
+    recalc_hours(subject)
 
     save_syllabus()
     return {"ok": True, "old_status": old_status, "new_status": req.status, "subject": build_summary(subject)}
@@ -136,6 +150,7 @@ async def add_topic(subject_id: str, req: NewTopic):
         raise HTTPException(409, "Topic already exists")
 
     subject["topics"].append({"name": req.name, "status": "not_started"})
+    recalc_hours(subject)  # a new topic lowers the completed share
     save_syllabus()
     return {"ok": True, "subject": build_summary(subject)}
 
