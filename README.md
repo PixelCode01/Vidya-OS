@@ -1,131 +1,61 @@
 # Vidya-OS
 
-A Chrome extension that turns YouTube into an LMS for engineering students. It tracks your semester syllabus and lets you ask Gemini AI questions about whatever lecture you're watching — it screenshots the video frame automatically so you don't have to describe anything.
+A Chrome extension for engineering students who learn from YouTube. It tracks progress through your semester syllabus, and while you watch a lecture you can ask Gemini a question about what's on screen. The extension sends a screenshot of the frame and the timestamp along with the question, so you don't have to describe the slide.
 
-Built for the AWS Bharat Builds Hackathon.
+Built for the AWS Bharat Builds hackathon.
 
----
+## Features
 
-## What it does
+- Progress bar per subject, with topics you can mark done, in progress or not started
+- Add and remove subjects and topics from the popup
+- Ask about the current lecture frame and get a short answer from Gemini
+- Runs locally; the backend can also be deployed to AWS Lambda
 
-- Shows your syllabus progress as animated bars per subject
-- Click any subject to expand all topics, mark them done or in progress
-- Add new subjects and topics without touching any code
-- Ask a question while watching a lecture — it captures the screen + timestamp and sends it to Gemini
-- Everything runs locally, no cloud account needed to use it
+## How it's built
 
----
-
-## Tech stack
-
-| Part | What |
-|---|---|
-| Backend | Python, FastAPI |
-| AI | Google Gemini (`gemini-3.6-flash`) via `google-genai` SDK |
-| AWS | **AWS SAM** + **Mangum** — backend is defined as a Serverless Function |
-| Extension | Chrome Extension Manifest V3 |
-| Storage | JSON file (no database) |
-
-### AWS piece
-
-The FastAPI app is wrapped with **Mangum**, which translates AWS Lambda events into ASGI requests. `template.yaml` is an **AWS SAM** template: `sam local start-api` runs it locally and `sam deploy` puts it on Lambda and API Gateway without code changes. For the hackathon it ran locally.
-
----
-
-## Folder structure
-
-```
-vidya-os/
-├── backend/
-│   ├── main.py            # FastAPI app + Gemini + Mangum handler
-│   ├── requirements.txt
-│   ├── template.yaml      # AWS SAM template
-│   └── mock_syllabus.json # Your syllabus data lives here
-└── extension/
-    ├── manifest.json
-    ├── popup.html
-    ├── popup.js
-    ├── content.js
-    ├── styles.css
-    └── icons/
-```
-
----
+- **Backend:** FastAPI in `backend/main.py`, storing the syllabus in a JSON file
+- **AI:** Gemini through the `google-genai` SDK
+- **AWS:** the app is wrapped with Mangum, and `backend/template.yaml` is an AWS SAM template, so the same code runs with `uvicorn`, `sam local start-api` or on Lambda behind API Gateway
+- **Extension:** Manifest V3, plain JavaScript (`extension/`)
 
 ## Setup
 
-### Requirements
-
-- Python 3.11+
-- Google Gemini API key — free at [aistudio.google.com/app/apikey](https://aistudio.google.com/app/apikey)
-- Chrome browser
-- (Optional) AWS SAM CLI if you want to use `sam local start-api` instead of uvicorn directly
-
-### 1. Clone the repo
+You need Python 3.11+, Chrome, and a Gemini API key from [AI Studio](https://aistudio.google.com/app/apikey).
 
 ```bash
 git clone https://github.com/PixelCode01/Vidya-OS.git
-cd Vidya-OS
-```
-
-### 2. Set up the backend
-
-```bash
-cd backend
+cd Vidya-OS/backend
 python -m venv .venv
-source .venv/bin/activate      # Windows: .venv\Scripts\activate
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+GEMINI_API_KEY="your-key" uvicorn main:app --port 3000
 ```
 
-### 3. Start the server
+With the AWS SAM CLI and Docker installed, `GEMINI_API_KEY="your-key" sam local start-api` works too and also listens on port 3000.
 
-```bash
-GEMINI_API_KEY="your-key-here" uvicorn main:app --port 3000
-```
+Then load the extension:
 
-If you have AWS SAM installed:
-
-```bash
-GEMINI_API_KEY="your-key-here" sam local start-api
-```
-
-Both run on port 3000. Keep this terminal open while using the extension.
-
-### 4. Load the extension in Chrome
-
-1. Open `chrome://extensions`
-2. Turn on **Developer mode** (top right toggle)
-3. Click **Load unpacked**
-4. Select the `extension/` folder from this repo
-
-The purple book icon will appear in your toolbar.
-
----
+1. Open `chrome://extensions` and turn on Developer mode
+2. Click **Load unpacked** and pick the `extension/` folder
 
 ## Using it
 
-**Progress tab** — shows all your subjects with completion bars. Click any card to expand and see individual topics. Hit ✓ to mark a topic done, ▶ to mark it in progress, ↺ to reset it and ✕ to remove it. You can add topics at the bottom of the list or delete the whole subject. The bar updates live.
+**Progress:** click a subject to see its topics. ✓ marks a topic done, ▶ in progress, ↺ resets it and ✕ removes it. You can add topics at the bottom of the list or delete the subject.
 
-**+ Add tab** — add a new subject with a name, total hours, and a list of topics (one per line). It appears immediately in the Progress tab and saves to `mock_syllabus.json`. The same tab has the backend URL setting, for when the backend isn't on `http://127.0.0.1:3000`.
+**+ Add:** create a subject with a name, total hours and topics (one per line). This tab also has the backend URL setting, used when the backend isn't on `http://127.0.0.1:3000`. Saving it checks the connection and tells you if the server has no Gemini key.
 
-**Ask AI tab** — open a YouTube lecture, pause it at any slide, then type your question here. The extension takes a screenshot of your screen, grabs the video title and timestamp, and sends everything to Gemini. You get a 2-3 sentence answer that's specific to what's on screen.
+**Ask AI:** pause a YouTube lecture, type a question and press Enter. If the page can't be captured, the question is sent without a screenshot.
 
----
+Hours are split evenly across topics, so finishing 3 of 6 topics in a 40-hour subject shows 20 hours done. To pre-fill your subjects, edit `backend/mock_syllabus.json` (topic status is `completed`, `in_progress` or `not_started`) and restart the server.
 
-## Editing your syllabus manually
+## Deploying to AWS
 
-If you want to pre-fill your subjects, edit `backend/mock_syllabus.json` directly. The format is straightforward — subjects have a name, total hours, and a list of topics each with a `status` of `completed`, `in_progress`, or `not_started`. Restart the server after editing.
+1. Run `sam deploy --guided` in `backend/` and set `GEMINI_API_KEY` as a Lambda environment variable (or load it from Secrets Manager)
+2. Paste the API Gateway URL into **Backend URL** in the extension's + Add tab
 
----
+On Lambda the syllabus is saved to `/tmp`, which is cleared when Lambda starts a new instance. That's fine for a demo; real use would need DynamoDB or S3.
 
-## Deploying to AWS (production)
-
-1. Add your Gemini key to AWS Secrets Manager or set it as a Lambda environment variable
-2. Run `sam deploy --guided` from the `backend/` folder
-3. Copy the API Gateway URL from the output
-4. Paste it into **Backend URL** in the extension's **+ Add** tab and save. It checks the connection and tells you if the Gemini key is missing on the server.
-
-### Settings
+## Settings
 
 | Variable | What it does |
 | --- | --- |
@@ -141,12 +71,9 @@ pip install -r requirements.txt httpx pytest
 pytest
 ```
 
-The tests cover the progress API and the `/ask` endpoint, with Gemini replaced by a fake client so no API key is needed.
-
----
+The tests cover the progress API and `/ask`, with Gemini replaced by a fake client so no key is needed.
 
 ## Known issues
 
-- `sam local start-api` requires Docker to be installed and running.
-- On Lambda, progress is saved to `/tmp`, which is wiped whenever Lambda starts a fresh instance. Fine for a demo; real use would need DynamoDB or S3.
-- `captureVisibleTab` (the screenshot feature) needs the extension to have focus — if the popup closes before Gemini responds, reopen and ask again.
+- `sam local start-api` needs Docker running.
+- The screenshot is taken when you press Ask, so if you close the popup before the answer arrives you have to ask again.
