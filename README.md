@@ -32,7 +32,7 @@ pip install -r requirements.txt
 GEMINI_API_KEY="your-key" uvicorn main:app --port 3000
 ```
 
-With the AWS SAM CLI and Docker installed, `GEMINI_API_KEY="your-key" sam local start-api` works too and also listens on port 3000.
+With the AWS SAM CLI and Docker installed, `sam local start-api --parameter-overrides GeminiApiKey=your-key` works too and also listens on port 3000.
 
 Then load the extension:
 
@@ -51,8 +51,8 @@ Hours are split evenly across topics, so finishing 3 of 6 topics in a 40-hour su
 
 ## Deploying to AWS
 
-1. Run `sam deploy --guided` in `backend/` and set `GEMINI_API_KEY` as a Lambda environment variable (or load it from Secrets Manager)
-2. Paste the API Gateway URL into **Backend URL** in the extension's + Add tab
+1. Run `sam deploy --guided` in `backend/`. It asks for `GeminiApiKey` (hidden in the console) and optionally `GeminiModel`
+2. Copy the `VidyaOSApi` URL from the stack outputs into **Backend URL** in the extension's + Add tab
 
 On Lambda the syllabus is saved to `/tmp`, which is cleared when Lambda starts a new instance. That's fine for a demo; real use would need DynamoDB or S3.
 
