@@ -11,6 +11,8 @@ function getVideoContext() {
 
   return {
     videoTitle: document.title.replace(" - YouTube", "").trim(),
+    videoId: new URLSearchParams(location.search).get("v"),
+    seconds: rawSeconds,
     timestamp,
   };
 }

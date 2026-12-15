@@ -9,6 +9,7 @@ Built for the AWS Bharat Builds hackathon.
 - Progress bar per subject, with topics you can mark done, in progress or not started
 - Add and remove subjects and topics from the popup
 - Ask about the current lecture frame and get a short answer from Gemini
+- Saved questions with links back to the exact moment in the video
 - Runs locally; the backend can also be deployed to AWS Lambda
 
 ## How it's built
@@ -44,7 +45,7 @@ Then load the extension:
 
 **+ Add:** create a subject with a name, total hours and topics (one per line). This tab also has the backend URL setting, used when the backend isn't on `http://127.0.0.1:3000`. Saving it checks the connection and tells you if the server has no Gemini key.
 
-**Ask AI:** pause a YouTube lecture, type a question and press Enter. If the page can't be captured, the question is sent without a screenshot.
+**Ask AI:** pause a YouTube lecture, type a question and press Enter. If the page can't be captured, the question is sent without a screenshot. Every question and answer is saved under **Earlier questions** with a link that reopens the video at that moment, so they work as notes. They're kept in the browser (up to 100) and can be deleted one by one or cleared.
 
 Hours are split evenly across topics, so finishing 3 of 6 topics in a 40-hour subject shows 20 hours done. To pre-fill your subjects, edit `backend/mock_syllabus.json` (topic status is `completed`, `in_progress` or `not_started`) and restart the server.
 

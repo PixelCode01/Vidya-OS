@@ -287,14 +287,77 @@ const questionInput = document.getElementById("question-input");
 const answerBox = document.getElementById("answer-box");
 const sendBtn = document.getElementById("send-btn");
 
+// ---- Question history ----
+
+const HISTORY_KEY = "askHistory";
+const HISTORY_LIMIT = 100;
+const historyList = document.getElementById("history-list");
+
+async function loadHistory() {
+  const { [HISTORY_KEY]: items = [] } = await chrome.storage.local.get(HISTORY_KEY);
+  return items;
+}
+
+async function saveHistoryItem(item) {
+  const items = await loadHistory();
+  items.unshift(item);
+  await chrome.storage.local.set({ [HISTORY_KEY]: items.slice(0, HISTORY_LIMIT) });
+  renderHistory();
+}
+
+function videoLink(item) {
+  return `https://www.youtube.com/watch?v=${encodeURIComponent(item.videoId)}&t=${item.seconds || 0}s`;
+}
+
+async function renderHistory() {
+  const items = await loadHistory();
+  if (!items.length) {
+    historyList.replaceChildren(el("p", { class: "placeholder-hint", text: "Questions you ask are saved here with a link back to the moment in the video." }));
+    return;
+  }
+  historyList.replaceChildren(...items.map((item, index) =>
+    el("div", { class: "history-item" },
+      el("div", { class: "history-top" },
+        item.videoId
+          ? el("a", { href: videoLink(item), class: "history-link", dataset: { index }, text: `▶ ${item.videoTitle} @ ${item.timestamp}` })
+          : el("span", { class: "history-link", text: item.videoTitle }),
+        el("button", { class: "t-btn", title: "Delete", dataset: { remove: index } }, "✕")),
+      el("p", { class: "history-question", text: item.question }),
+      el("p", { class: "history-answer", text: item.answer }))));
+}
+
+historyList.addEventListener("click", async e => {
+  const link = e.target.closest("a.history-link");
+  if (link) {
+    e.preventDefault();
+    chrome.tabs.create({ url: link.href });
+    return;
+  }
+  const remove = e.target.closest("[data-remove]");
+  if (remove) {
+    const items = await loadHistory();
+    items.splice(Number(remove.dataset.remove), 1);
+    await chrome.storage.local.set({ [HISTORY_KEY]: items });
+    renderHistory();
+  }
+});
+
+document.getElementById("clear-history-btn").addEventListener("click", async () => {
+  if (!confirm("Delete all saved questions?")) return;
+  await chrome.storage.local.remove(HISTORY_KEY);
+  renderHistory();
+});
+
 async function getVideoContext(tab) {
-  const context = { videoTitle: "YouTube Lecture", timestamp: "00:00" };
+  const context = { videoTitle: "YouTube Lecture", timestamp: "00:00", videoId: null, seconds: 0 };
   if (!tab?.url?.includes("youtube.com/watch")) return context;
   try {
     const [result] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ["content.js"] });
     if (result?.result) {
       context.videoTitle = result.result.videoTitle || context.videoTitle;
       context.timestamp = result.result.timestamp || context.timestamp;
+      context.videoId = result.result.videoId || null;
+      context.seconds = result.result.seconds || 0;
     }
   } catch { /* page not ready or not allowed; use defaults */ }
   return context;
@@ -310,7 +373,7 @@ async function askQuestion() {
 
   try {
     const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    const { videoTitle, timestamp } = await getVideoContext(tab);
+    const { videoTitle, timestamp, videoId, seconds } = await getVideoContext(tab);
 
     let image = "";
     try {
@@ -332,6 +395,7 @@ async function askQuestion() {
         el("span", { class: "tag gemini-tag", text: "✦ Gemini" })),
       el("p", { class: "answer-text", text: data.answer }));
     questionInput.value = "";
+    await saveHistoryItem({ videoTitle, videoId, seconds, timestamp, question, answer: data.answer, at: Date.now() });
   } catch (err) {
     answerBox.className = "answer-box error";
     const message = err instanceof TypeError ? `Could not reach the backend at ${apiBase}.` : err.message;
@@ -347,6 +411,8 @@ questionInput.addEventListener("keydown", e => {
 });
 
 // ---- Init ----
+
+renderHistory();
 
 chrome.storage.sync.get({ apiBase: DEFAULT_API_BASE }).then(({ apiBase: saved }) => {
   apiBase = saved;

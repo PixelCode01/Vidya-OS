@@ -402,3 +402,13 @@ body {
 .delete-subject-btn:hover { color: var(--red); }
 
 .settings-header { margin-top: 18px; }
+
+/* ---- Question history ---- */
+.history-header { margin-top: 16px; }
+.history-list { display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow-y: auto; }
+.history-item { background: var(--bg-card); border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 8px 10px; }
+.history-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+.history-link { color: var(--accent); font-size: 11px; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-link:hover { text-decoration: underline; }
+.history-question { font-size: 12px; font-weight: 600; margin: 4px 0 2px; color: var(--text-primary); }
+.history-answer { font-size: 11.5px; line-height: 1.5; color: var(--text-secondary); }
