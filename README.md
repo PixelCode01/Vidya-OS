@@ -28,7 +28,7 @@ Built for the AWS Bharat Builds Hackathon.
 
 ### AWS piece
 
-The backend is not just a Flask app slapped on a server. It's wrapped with **Mangum**, which makes FastAPI speak the AWS Lambda event format. The `template.yaml` is a real **AWS SAM** template — `sam local start-api` runs it locally, and `sam deploy` puts it on Lambda + API Gateway with zero code changes. For the hackathon we run it locally, but the AWS wiring is real.
+The FastAPI app is wrapped with **Mangum**, which translates AWS Lambda events into ASGI requests. `template.yaml` is an **AWS SAM** template: `sam local start-api` runs it locally and `sam deploy` puts it on Lambda and API Gateway without code changes. For the hackathon it ran locally.
 
 ---
 
@@ -64,8 +64,8 @@ vidya-os/
 ### 1. Clone the repo
 
 ```bash
-git clone https://github.com/PixelCode01/Vidyaos.git
-cd Vidyaos
+git clone https://github.com/PixelCode01/Vidya-OS.git
+cd Vidya-OS
 ```
 
 ### 2. Set up the backend
@@ -104,9 +104,9 @@ The purple book icon will appear in your toolbar.
 
 ## Using it
 
-**Progress tab** — shows all your subjects with completion bars. Click any card to expand and see individual topics. Hit ✓ to mark a topic done, ▶ to mark it in progress. The bar updates live.
+**Progress tab** — shows all your subjects with completion bars. Click any card to expand and see individual topics. Hit ✓ to mark a topic done, ▶ to mark it in progress, ↺ to reset it and ✕ to remove it. You can add topics at the bottom of the list or delete the whole subject. The bar updates live.
 
-**+ Add tab** — add a new subject with a name, total hours, and a list of topics (one per line). It appears immediately in the Progress tab and saves to `mock_syllabus.json`.
+**+ Add tab** — add a new subject with a name, total hours, and a list of topics (one per line). It appears immediately in the Progress tab and saves to `mock_syllabus.json`. The same tab has the backend URL setting, for when the backend isn't on `http://127.0.0.1:3000`.
 
 **Ask AI tab** — open a YouTube lecture, pause it at any slide, then type your question here. The extension takes a screenshot of your screen, grabs the video title and timestamp, and sends everything to Gemini. You get a 2-3 sentence answer that's specific to what's on screen.
 
@@ -123,10 +123,7 @@ If you want to pre-fill your subjects, edit `backend/mock_syllabus.json` directl
 1. Add your Gemini key to AWS Secrets Manager or set it as a Lambda environment variable
 2. Run `sam deploy --guided` from the `backend/` folder
 3. Copy the API Gateway URL from the output
-4. In `extension/popup.js`, change `API_BASE` from `http://127.0.0.1:3000` to your API Gateway URL
-5. Reload the extension
-
-That's it. The Mangum wrapper handles everything else.
+4. Paste it into **Backend URL** in the extension's **+ Add** tab and save. It checks the connection and tells you if the Gemini key is missing on the server.
 
 ### Settings
 
@@ -144,11 +141,12 @@ pip install -r requirements.txt httpx pytest
 pytest
 ```
 
+The tests cover the progress API and the `/ask` endpoint, with Gemini replaced by a fake client so no API key is needed.
+
 ---
 
 ## Known issues
 
-- The Gemini API key in this repo's demo starts with `AQ.` which is not a standard API key format. Use a key from AI Studio that starts with `AIza` for best results.
 - `sam local start-api` requires Docker to be installed and running.
 - On Lambda, progress is saved to `/tmp`, which is wiped whenever Lambda starts a fresh instance. Fine for a demo; real use would need DynamoDB or S3.
 - `captureVisibleTab` (the screenshot feature) needs the extension to have focus — if the popup closes before Gemini responds, reopen and ask again.

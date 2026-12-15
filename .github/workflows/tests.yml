@@ -18,3 +18,12 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt httpx pytest
       - run: pytest -v
+
+  extension:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check extension scripts and manifest
+        run: |
+          for f in extension/*.js; do node --check "$f"; done
+          python3 -c "import json; json.load(open('extension/manifest.json'))"
