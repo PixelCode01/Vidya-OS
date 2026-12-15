@@ -128,10 +128,27 @@ If you want to pre-fill your subjects, edit `backend/mock_syllabus.json` directl
 
 That's it. The Mangum wrapper handles everything else.
 
+### Settings
+
+| Variable | What it does |
+| --- | --- |
+| `GEMINI_API_KEY` | needed for the Ask feature |
+| `GEMINI_MODEL` | Gemini model to use (default `gemini-3.6-flash`) |
+| `SYLLABUS_PATH` | where progress is saved (default `backend/mock_syllabus.json`, or `/tmp/syllabus.json` on Lambda) |
+
+## Tests
+
+```bash
+cd backend
+pip install -r requirements.txt httpx pytest
+pytest
+```
+
 ---
 
 ## Known issues
 
 - The Gemini API key in this repo's demo starts with `AQ.` which is not a standard API key format. Use a key from AI Studio that starts with `AIza` for best results.
 - `sam local start-api` requires Docker to be installed and running.
+- On Lambda, progress is saved to `/tmp`, which is wiped whenever Lambda starts a fresh instance. Fine for a demo; real use would need DynamoDB or S3.
 - `captureVisibleTab` (the screenshot feature) needs the extension to have focus — if the popup closes before Gemini responds, reopen and ask again.
