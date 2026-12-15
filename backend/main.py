@@ -1,11 +1,13 @@
 import base64
+import binascii
 import json
 import os
 from pathlib import Path
-from typing import List, Optional
+from typing import List
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException
+from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from mangum import Mangum
 from pydantic import BaseModel, Field
@@ -43,8 +45,18 @@ with open(SYLLABUS_PATH if SYLLABUS_PATH.exists() else SEED_PATH) as f:
 
 
 def save_syllabus():
-    with open(SYLLABUS_PATH, "w") as f:
+    # Write to a temp file first so a crash mid-write can't leave broken JSON.
+    tmp_path = SYLLABUS_PATH.with_suffix(".tmp")
+    with open(tmp_path, "w") as f:
         json.dump(_syllabus, f, indent=2)
+    os.replace(tmp_path, SYLLABUS_PATH)
+
+
+def find_subject(subject_id: str) -> dict:
+    subject = next((s for s in _syllabus["subjects"] if s["id"] == subject_id), None)
+    if not subject:
+        raise HTTPException(404, "Subject not found")
+    return subject
 
 
 def recalc_hours(subject: dict) -> None:
@@ -59,8 +71,18 @@ def build_summary(subject: dict) -> dict:
     done = subject["completed_hours"]
     pct = round((done / total) * 100) if total else 0
 
+    # Show what's being studied now, else the next topic not started.
+    # It used to say "All done!" whenever nothing was marked in progress.
     in_progress = [t["name"] for t in subject["topics"] if t["status"] == "in_progress"]
-    current_topic = in_progress[0] if in_progress else "All done!"
+    not_started = [t["name"] for t in subject["topics"] if t["status"] == "not_started"]
+    if in_progress:
+        current_topic = in_progress[0]
+    elif not_started:
+        current_topic = f"Next: {not_started[0]}"
+    elif subject["topics"]:
+        current_topic = "All done!"
+    else:
+        current_topic = "No topics yet"
 
     return {
         "id": subject["id"],
@@ -84,15 +106,15 @@ def get_gemini_client():
 # ---- Schemas ----
 
 class AskRequest(BaseModel):
-    video_title: str
-    timestamp: str
-    user_question: str
-    image: str
+    video_title: str = Field(default="", max_length=300)
+    timestamp: str = Field(default="", max_length=20)
+    user_question: str = Field(min_length=1, max_length=2000)
+    image: str = ""  # data URL or base64 JPEG; may be empty if capture failed
 
 class TopicUpdate(BaseModel):
     subject_id: str
     topic_name: str
-    status: str  # "completed" | "in_progress" | "not_started"
+    status: str  # checked in the handler so the error lists the valid values
 
 class NewTopic(BaseModel):
     name: str = Field(min_length=1)
@@ -122,9 +144,7 @@ async def update_topic(req: TopicUpdate):
     if req.status not in valid:
         raise HTTPException(400, f"status must be one of {valid}")
 
-    subject = next((s for s in _syllabus["subjects"] if s["id"] == req.subject_id), None)
-    if not subject:
-        raise HTTPException(404, "Subject not found")
+    subject = find_subject(req.subject_id)
 
     topic = next((t for t in subject["topics"] if t["name"] == req.topic_name), None)
     if not topic:
@@ -142,15 +162,29 @@ async def update_topic(req: TopicUpdate):
 @app.post("/progress/topic")
 async def add_topic(subject_id: str, req: NewTopic):
     """Add a new topic to an existing subject."""
-    subject = next((s for s in _syllabus["subjects"] if s["id"] == subject_id), None)
-    if not subject:
-        raise HTTPException(404, "Subject not found")
+    subject = find_subject(subject_id)
+    name = req.name.strip()
+    if not name:
+        raise HTTPException(422, "Topic name can't be blank")
 
-    if any(t["name"] == req.name for t in subject["topics"]):
+    if any(t["name"] == name for t in subject["topics"]):
         raise HTTPException(409, "Topic already exists")
 
-    subject["topics"].append({"name": req.name, "status": "not_started"})
+    subject["topics"].append({"name": name, "status": "not_started"})
     recalc_hours(subject)  # a new topic lowers the completed share
+    save_syllabus()
+    return {"ok": True, "subject": build_summary(subject)}
+
+
+@app.delete("/progress/topic")
+async def delete_topic(subject_id: str, topic_name: str):
+    """Remove a topic from a subject."""
+    subject = find_subject(subject_id)
+    before = len(subject["topics"])
+    subject["topics"] = [t for t in subject["topics"] if t["name"] != topic_name]
+    if len(subject["topics"]) == before:
+        raise HTTPException(404, "Topic not found")
+    recalc_hours(subject)
     save_syllabus()
     return {"ok": True, "subject": build_summary(subject)}
 
@@ -158,14 +192,21 @@ async def add_topic(subject_id: str, req: NewTopic):
 @app.post("/progress/subject")
 async def add_subject(req: NewSubject):
     """Add a completely new subject to the syllabus."""
-    subject_id = req.name.lower().replace(" ", "_")[:12] + "_" + uuid4().hex[:4]
+    name = req.name.strip()
+    if not name:
+        raise HTTPException(422, "Subject name can't be blank")
+    slug = "".join(c if c.isalnum() else "_" for c in name.lower())[:12]
+    subject_id = f"{slug}_{uuid4().hex[:4]}"
+
+    # Drop blank lines and repeated topic names, keeping the first occurrence.
+    topic_names = list(dict.fromkeys(t.strip() for t in req.topics if t.strip()))
 
     new_subject = {
         "id": subject_id,
-        "name": req.name,
+        "name": name,
         "total_hours": req.total_hours,
         "completed_hours": 0,
-        "topics": [{"name": t, "status": "not_started"} for t in req.topics],
+        "topics": [{"name": t, "status": "not_started"} for t in topic_names],
     }
 
     _syllabus["subjects"].append(new_subject)
@@ -190,34 +231,35 @@ async def delete_subject(subject_id: str):
 async def ask_question(req: AskRequest):
     client = get_gemini_client()
     if client is None:
-        return {"answer": "GEMINI_API_KEY not set. Export it and restart the server."}
-
-    try:
-        image_data = req.image
-        if "," in image_data:
-            image_data = image_data.split(",", 1)[1]
-
-        raw_bytes = base64.b64decode(image_data)
-
-        text_prompt = (
-            f"You are Vidya-OS, an expert tutor for Indian engineering students. "
-            f"The student is watching '{req.video_title}' at timestamp {req.timestamp}. "
-            f"Look at this lecture screenshot and answer their question in 2-3 short sentences, "
-            f"relating it to B.Tech syllabus topics where possible.\n\n"
-            f"Question: {req.user_question}"
+        return JSONResponse(
+            status_code=503,
+            content={"answer": "GEMINI_API_KEY not set. Export it and restart the server."},
         )
 
-        contents = [
-            types.Part.from_text(text=text_prompt),
-            types.Part.from_bytes(data=raw_bytes, mime_type="image/jpeg"),
-        ]
+    image_data = req.image.split(",", 1)[1] if "," in req.image else req.image
+    try:
+        raw_bytes = base64.b64decode(image_data, validate=True)
+    except (binascii.Error, ValueError):
+        raise HTTPException(400, "image must be base64 or a data URL")
 
+    text_prompt = (
+        "You are Vidya-OS, an expert tutor for Indian engineering students. "
+        f"The student is watching '{req.video_title or 'a lecture'}' at timestamp {req.timestamp or 'unknown'}. "
+        + ("Look at this lecture screenshot and answer" if raw_bytes else "Answer")
+        + " their question in 2-3 short sentences, relating it to B.Tech syllabus topics where possible.\n\n"
+        f"Question: {req.user_question}"
+    )
+
+    contents = [types.Part.from_text(text=text_prompt)]
+    if raw_bytes:
+        contents.append(types.Part.from_bytes(data=raw_bytes, mime_type="image/jpeg"))
+
+    try:
         response = client.models.generate_content(model=GEMINI_MODEL, contents=contents)
         answer = response.text.strip() if response.text else "No response from model."
-
     except Exception as exc:
         print(f"[Gemini error] {exc}")
-        answer = "Error analyzing frame, please try again."
+        return JSONResponse(status_code=502, content={"answer": "Error analyzing frame, please try again."})
 
     return {"answer": answer}
 

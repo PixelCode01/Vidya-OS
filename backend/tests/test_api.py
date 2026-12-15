@@ -64,7 +64,72 @@ def test_validation(client):
 
 def test_ask_without_key_explains_what_to_do(client):
     res = client.post("/ask", json={"video_title": "t", "timestamp": "1:00", "user_question": "q", "image": "aGk="})
+    assert res.status_code == 503
     assert "GEMINI_API_KEY" in res.json()["answer"]
+
+
+class FakeModels:
+    def __init__(self):
+        self.calls = []
+
+    def generate_content(self, model, contents):
+        self.calls.append(contents)
+        return type("Response", (), {"text": "  An answer.  "})()
+
+
+@pytest.fixture
+def fake_gemini(client, monkeypatch):
+    import main
+    models = FakeModels()
+    monkeypatch.setattr(main, "get_gemini_client", lambda: type("Client", (), {"models": models})())
+    return models
+
+
+def test_ask_sends_image_and_question(client, fake_gemini):
+    res = client.post("/ask", json={"video_title": "DSA", "timestamp": "01:30",
+                                    "user_question": "What is this?", "image": "data:image/jpeg;base64,aGk="})
+    assert res.json() == {"answer": "An answer."}
+    parts = fake_gemini.calls[0]
+    assert len(parts) == 2
+    assert "What is this?" in parts[0].text and "01:30" in parts[0].text
+
+
+def test_ask_without_screenshot_sends_text_only(client, fake_gemini):
+    res = client.post("/ask", json={"user_question": "Explain recursion", "image": ""})
+    assert res.status_code == 200
+    assert len(fake_gemini.calls[0]) == 1
+
+
+def test_ask_rejects_bad_input(client, fake_gemini):
+    assert client.post("/ask", json={"user_question": "q", "image": "not base64!"}).status_code == 400
+    assert client.post("/ask", json={"user_question": "", "image": ""}).status_code == 422
+    assert not fake_gemini.calls
+
+
+def test_delete_topic(client):
+    subject = first_subject(client)
+    name = subject["topics"][0]["name"]
+    res = client.delete("/progress/topic", params={"subject_id": subject["id"], "topic_name": name})
+    assert res.status_code == 200
+    assert name not in [t["name"] for t in first_subject(client)["topics"]]
+    again = client.delete("/progress/topic", params={"subject_id": subject["id"], "topic_name": name})
+    assert again.status_code == 404
+
+
+def test_new_subject_cleans_topics(client):
+    res = client.post("/progress/subject", json={"name": "  OS / Kernels ", "total_hours": 10,
+                                                 "topics": ["Paging", " ", "Paging", "Scheduling "]})
+    subject = res.json()["subject"]
+    assert subject["name"] == "OS / Kernels"
+    assert [t["name"] for t in subject["topics"]] == ["Paging", "Scheduling"]
+    assert subject["id"].startswith("os___kernels")
+    assert client.post("/progress/subject", json={"name": "   ", "total_hours": 1, "topics": []}).status_code == 422
+
+
+def test_blank_topic_is_rejected(client):
+    subject = first_subject(client)
+    res = client.post(f"/progress/topic?subject_id={subject['id']}", json={"name": "   "})
+    assert res.status_code == 422
 
 
 def test_lambda_uses_tmp(monkeypatch):
@@ -72,3 +137,20 @@ def test_lambda_uses_tmp(monkeypatch):
     monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "vidya")
     import main
     assert main._default_store() == Path("/tmp/syllabus.json")
+
+
+def test_current_topic(client):
+    res = client.post("/progress/subject", json={"name": "Maths", "total_hours": 10, "topics": ["Limits", "Series"]})
+    subject = res.json()["subject"]
+    assert subject["current_topic"] == "Next: Limits"
+
+    def mark(name, status):
+        body = {"subject_id": subject["id"], "topic_name": name, "status": status}
+        return client.patch("/progress/topic", json=body).json()["subject"]["current_topic"]
+
+    assert mark("Series", "in_progress") == "Series"
+    assert mark("Series", "completed") == "Next: Limits"
+    assert mark("Limits", "completed") == "All done!"
+
+    empty = client.post("/progress/subject", json={"name": "Empty", "total_hours": 1, "topics": []})
+    assert empty.json()["subject"]["current_topic"] == "No topics yet"
