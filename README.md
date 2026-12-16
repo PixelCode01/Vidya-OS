@@ -4,6 +4,8 @@ A Chrome extension for engineering students who learn from YouTube. It tracks pr
 
 Built for the AWS Bharat Builds hackathon.
 
+**[Try the popup in your browser](https://pixelcode01.github.io/Vidya-OS/)**: progress tracking works there, saved in your browser. Asking about a lecture needs the installed extension and the backend.
+
 ![Marking topics done, then asking a question about a lecture](docs/demo.gif)
 
 ![Ask AI and Progress tabs](docs/popup.png)
