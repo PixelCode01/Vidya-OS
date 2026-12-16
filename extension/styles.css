@@ -451,3 +451,4 @@ h1.logo-text { margin: 0; }
 .streak-line strong { color: var(--text-primary); font-weight: 600; }
 .focus-row { display: flex; gap: 8px; align-items: flex-start; padding: 4px 16px 8px; font-size: 12px; color: var(--text-secondary); cursor: pointer; }
 .focus-row input { margin-top: 2px; accent-color: var(--accent); }
+.history-actions { display: flex; gap: 6px; }

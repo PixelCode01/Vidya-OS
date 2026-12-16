@@ -474,6 +474,37 @@ historyList.addEventListener("click", async e => {
   }
 });
 
+// The saved questions as Markdown, one section per video with the questions
+// in the order they come up in it, each linked to its moment.
+function historyMarkdown(items) {
+  const videos = new Map();
+  for (const item of items) {
+    const key = item.videoId || item.videoTitle;
+    if (!videos.has(key)) videos.set(key, []);
+    videos.get(key).push(item);
+  }
+  const md = text => String(text).replace(/[\[\]]/g, "\\$&");
+  const lines = ["# Lecture notes", ""];
+  for (const group of videos.values()) {
+    const first = group[0];
+    lines.push(first.videoId ? `## [${md(first.videoTitle)}](https://www.youtube.com/watch?v=${encodeURIComponent(first.videoId)})` : `## ${first.videoTitle}`, "");
+    for (const item of [...group].sort((a, b) => (a.seconds || 0) - (b.seconds || 0))) {
+      const at = item.videoId ? `[${item.timestamp}](${videoLink(item)})` : item.timestamp;
+      lines.push(`**${at}** ${item.question}`, "", item.answer, "");
+    }
+  }
+  return lines.join("\n");
+}
+
+document.getElementById("export-history-btn").addEventListener("click", async () => {
+  const items = await loadHistory();
+  if (!items.length) return;
+  const blob = new Blob([historyMarkdown(items)], { type: "text/markdown" });
+  const link = el("a", { href: URL.createObjectURL(blob), download: `vidya-notes-${new Date().toISOString().slice(0, 10)}.md` });
+  link.click();
+  URL.revokeObjectURL(link.href);
+});
+
 document.getElementById("clear-history-btn").addEventListener("click", async () => {
   if (!confirm("Delete all saved questions?")) return;
   await chrome.storage.local.remove(HISTORY_KEY);
