@@ -104,7 +104,14 @@ def test_ask_without_screenshot_sends_text_only(client, fake_gemini):
 def test_ask_rejects_bad_input(client, fake_gemini):
     assert client.post("/ask", json={"user_question": "q", "image": "not base64!"}).status_code == 400
     assert client.post("/ask", json={"user_question": "", "image": ""}).status_code == 422
+    assert client.post("/ask", json={"user_question": "q", "image": "data:text/html;base64,aGk="}).status_code == 400
+    assert client.post("/ask", json={"user_question": "q", "image": "A" * 7_000_004}).status_code == 422
     assert not fake_gemini.calls
+
+
+def test_ask_keeps_the_image_type(client, fake_gemini):
+    client.post("/ask", json={"user_question": "q", "image": "data:image/png;base64,aGk="})
+    assert fake_gemini.calls[0][1].inline_data.mime_type == "image/png"
 
 
 def test_delete_topic(client):

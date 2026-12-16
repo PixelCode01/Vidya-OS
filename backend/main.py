@@ -138,7 +138,9 @@ class AskRequest(BaseModel):
     video_title: str = Field(default="", max_length=300)
     timestamp: str = Field(default="", max_length=20)
     user_question: str = Field(min_length=1, max_length=2000)
-    image: str = ""  # data URL or base64 JPEG; may be empty if capture failed
+    # data URL or base64 JPEG; may be empty if capture failed. About 5 MB of
+    # image at most, which also keeps it under API Gateway's 6 MB limit.
+    image: str = Field(default="", max_length=7_000_000)
 
 # Limits keep the whole syllabus well under DynamoDB's 400 KB item size,
 # since it is stored as a single item.
@@ -369,7 +371,15 @@ async def ask_question(req: AskRequest):
             content={"answer": "GEMINI_API_KEY not set. Export it and restart the server."},
         )
 
-    image_data = req.image.split(",", 1)[1] if "," in req.image else req.image
+    mime_type = "image/jpeg"
+    image_data = req.image
+    if "," in req.image:
+        header, image_data = req.image.split(",", 1)
+        # The popup sends JPEG, but a PNG or WebP data URL shouldn't be labelled as one.
+        declared = header.removeprefix("data:").split(";")[0]
+        if declared not in {"image/jpeg", "image/png", "image/webp"}:
+            raise HTTPException(400, "image must be JPEG, PNG or WebP")
+        mime_type = declared
     try:
         raw_bytes = base64.b64decode(image_data, validate=True)
     except (binascii.Error, ValueError):
@@ -385,7 +395,7 @@ async def ask_question(req: AskRequest):
 
     contents = [types.Part.from_text(text=text_prompt)]
     if raw_bytes:
-        contents.append(types.Part.from_bytes(data=raw_bytes, mime_type="image/jpeg"))
+        contents.append(types.Part.from_bytes(data=raw_bytes, mime_type=mime_type))
 
     try:
         # the async client, so one slow answer doesn't hold up every other request
