@@ -289,20 +289,13 @@ const sendBtn = document.getElementById("send-btn");
 
 // ---- Question history ----
 
-const HISTORY_KEY = "askHistory";
-const HISTORY_LIMIT = 100;
+const HISTORY_KEY = "askHistory"; // written by background.js
+const CURRENT_KEY = "currentAsk";  // the latest question and its state
 const historyList = document.getElementById("history-list");
 
 async function loadHistory() {
   const { [HISTORY_KEY]: items = [] } = await chrome.storage.local.get(HISTORY_KEY);
   return items;
-}
-
-async function saveHistoryItem(item) {
-  const items = await loadHistory();
-  items.unshift(item);
-  await chrome.storage.local.set({ [HISTORY_KEY]: items.slice(0, HISTORY_LIMIT) });
-  renderHistory();
 }
 
 function videoLink(item) {
@@ -363,47 +356,62 @@ async function getVideoContext(tab) {
   return context;
 }
 
+const ASK_TIMEOUT_MS = 2 * 60 * 1000;
+
+function renderCurrent(current) {
+  if (!current) return;
+  if (current.status === "pending" && Date.now() - current.startedAt > ASK_TIMEOUT_MS) {
+    // the service worker was stopped before the answer came back
+    current = { ...current, status: "error", message: "No answer arrived. Please ask again." };
+  }
+  sendBtn.disabled = current.status === "pending";
+  if (current.status === "pending") {
+    answerBox.className = "answer-box loading";
+    answerBox.replaceChildren(el("div", { class: "spinner" }), el("span", { text: "Analyzing frame with Gemini..." }));
+    return;
+  }
+  if (current.status === "error") {
+    answerBox.className = "answer-box error";
+    answerBox.replaceChildren(el("p", { text: current.message }));
+    return;
+  }
+  const title = current.videoTitle || "";
+  const shortTitle = title.length > 32 ? title.slice(0, 32) + "…" : title;
+  answerBox.className = "answer-box success";
+  answerBox.replaceChildren(
+    el("div", { class: "answer-meta" },
+      el("span", { class: "tag", text: `📺 ${shortTitle}` }),
+      el("span", { class: "tag", text: `⏱ ${current.timestamp}` }),
+      !current.hasImage && el("span", { class: "tag", text: "no screenshot" }),
+      el("span", { class: "tag gemini-tag", text: "✦ Gemini" })),
+    el("p", { class: "history-question", text: current.question }),
+    el("p", { class: "answer-text", text: current.answer }));
+}
+
 async function askQuestion() {
   const question = questionInput.value.trim();
-  if (!question) return;
-
-  answerBox.className = "answer-box loading";
-  answerBox.replaceChildren(el("div", { class: "spinner" }), el("span", { text: "Analyzing frame with Gemini..." }));
+  if (!question || sendBtn.disabled) return;
   sendBtn.disabled = true;
 
+  // The screenshot has to be taken here: activeTab only covers the popup.
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  const context = await getVideoContext(tab);
+  let image = "";
   try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-    const { videoTitle, timestamp, videoId, seconds } = await getVideoContext(tab);
+    image = await chrome.tabs.captureVisibleTab(null, { format: "jpeg", quality: 50 });
+  } catch { /* e.g. chrome:// pages can't be captured; ask without a screenshot */ }
 
-    let image = "";
-    try {
-      image = await chrome.tabs.captureVisibleTab(null, { format: "jpeg", quality: 50 });
-    } catch { /* e.g. chrome:// pages can't be captured; ask without a screenshot */ }
-
-    const data = await api("/ask", {
-      method: "POST",
-      body: JSON.stringify({ video_title: videoTitle, timestamp, user_question: question, image }),
-    });
-
-    const shortTitle = videoTitle.length > 32 ? videoTitle.slice(0, 32) + "…" : videoTitle;
-    answerBox.className = "answer-box success";
-    answerBox.replaceChildren(
-      el("div", { class: "answer-meta" },
-        el("span", { class: "tag", text: `📺 ${shortTitle}` }),
-        el("span", { class: "tag", text: `⏱ ${timestamp}` }),
-        !image && el("span", { class: "tag", text: "no screenshot" }),
-        el("span", { class: "tag gemini-tag", text: "✦ Gemini" })),
-      el("p", { class: "answer-text", text: data.answer }));
-    questionInput.value = "";
-    await saveHistoryItem({ videoTitle, videoId, seconds, timestamp, question, answer: data.answer, at: Date.now() });
-  } catch (err) {
-    answerBox.className = "answer-box error";
-    const message = err instanceof TypeError ? `Could not reach the backend at ${apiBase}.` : err.message;
-    answerBox.replaceChildren(el("p", { text: message }));
-  }
-
-  sendBtn.disabled = false;
+  questionInput.value = "";
+  // background.js does the request and stores the result, so the answer is
+  // kept even if the popup is closed while waiting.
+  chrome.runtime.sendMessage({ type: "ask", payload: { ...context, question, image } });
 }
+
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area !== "local") return;
+  if (changes[CURRENT_KEY]) renderCurrent(changes[CURRENT_KEY].newValue);
+  if (changes[HISTORY_KEY]) renderHistory();
+});
 
 sendBtn.addEventListener("click", askQuestion);
 questionInput.addEventListener("keydown", e => {
@@ -413,6 +421,7 @@ questionInput.addEventListener("keydown", e => {
 // ---- Init ----
 
 renderHistory();
+chrome.storage.local.get(CURRENT_KEY).then(({ [CURRENT_KEY]: current }) => renderCurrent(current));
 
 chrome.storage.sync.get({ apiBase: DEFAULT_API_BASE }).then(({ apiBase: saved }) => {
   apiBase = saved;
