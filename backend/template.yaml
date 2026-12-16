@@ -8,6 +8,11 @@ Parameters:
     Default: ""
     NoEcho: true
     Description: Google Gemini API key. Pass it with --parameter-overrides; don't commit it here.
+  AccessKey:
+    Type: String
+    NoEcho: true
+    MinLength: 16
+    Description: Key the extension sends with every request (at least 16 characters). Put the same value in the extension's + Add tab.
   GeminiModel:
     Type: String
     Default: gemini-3.6-flash
@@ -21,6 +26,7 @@ Globals:
       Variables:
         GEMINI_API_KEY: !Ref GeminiApiKey
         GEMINI_MODEL: !Ref GeminiModel
+        VIDYA_ACCESS_KEY: !Ref AccessKey
 
 Resources:
   VidyaOSFunction:

@@ -15,6 +15,7 @@ async function saveHistoryItem(item) {
 
 async function ask({ question, videoTitle, videoId, seconds, timestamp, image }) {
   const { apiBase } = await chrome.storage.sync.get({ apiBase: DEFAULT_API_BASE });
+  const { accessKey } = await chrome.storage.local.get({ accessKey: "" });
   const meta = { question, videoTitle, timestamp, hasImage: Boolean(image), startedAt: Date.now() };
   await chrome.storage.local.set({ [CURRENT_KEY]: { ...meta, status: "pending" } });
 
@@ -23,7 +24,7 @@ async function ask({ question, videoTitle, videoId, seconds, timestamp, image })
     try {
       res = await fetch(apiBase + "/ask", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: { "Content-Type": "application/json", ...(accessKey ? { "X-Access-Key": accessKey } : {}) },
         body: JSON.stringify({ video_title: videoTitle, timestamp, user_question: question, image }),
       });
     } catch {

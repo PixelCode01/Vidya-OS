@@ -232,3 +232,21 @@ def test_exam_date_gives_hours_per_week(client):
     past = (date.today() - timedelta(days=2)).isoformat()
     subject = client.patch(f"/progress/subject/{sid}", json={"exam_date": past}).json()["subject"]
     assert subject["days_left"] == -2 and subject["hours_per_week"] is None
+
+
+def test_access_key(client, monkeypatch):
+    monkeypatch.setenv("VIDYA_ACCESS_KEY", "a-long-access-key")
+    assert client.get("/progress").status_code == 401
+    assert client.get("/progress", headers={"X-Access-Key": "nope"}).status_code == 401
+    assert client.get("/progress", headers={"X-Access-Key": "a-long-access-key"}).status_code == 200
+    health = client.get("/health")
+    assert health.status_code == 200 and health.json()["access_key_required"] is True
+    preflight = client.options("/progress", headers={
+        "Origin": "chrome-extension://abc", "Access-Control-Request-Method": "GET",
+        "Access-Control-Request-Headers": "x-access-key"})
+    assert preflight.status_code == 200
+
+
+def test_no_access_key_by_default(client):
+    assert client.get("/progress").status_code == 200
+    assert client.get("/health").json()["access_key_required"] is False

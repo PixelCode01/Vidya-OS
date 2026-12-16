@@ -1,5 +1,6 @@
 import base64
 import binascii
+import hmac
 import math
 import os
 from datetime import date
@@ -7,7 +8,7 @@ from pathlib import Path
 from typing import List, Optional
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from mangum import Mangum
@@ -18,7 +19,19 @@ from store import Conflict, make_store
 from google import genai
 from google.genai import types
 
-app = FastAPI(title="Vidya-OS Backend")
+def check_access_key(request: Request):
+    """With VIDYA_ACCESS_KEY set, every request but /health needs it in the
+    X-Access-Key header. A deployed backend is a public URL: without this,
+    anyone who found it could change the progress or spend the Gemini quota."""
+    expected = os.getenv("VIDYA_ACCESS_KEY")
+    if not expected or request.url.path == "/health" or request.method == "OPTIONS":
+        return
+    given = request.headers.get("x-access-key", "")
+    if not hmac.compare_digest(given.encode(), expected.encode()):
+        raise HTTPException(401, "Wrong or missing access key. Set it in the extension's + Add tab.")
+
+
+app = FastAPI(title="Vidya-OS Backend", dependencies=[Depends(check_access_key)])
 
 app.add_middleware(
     CORSMiddleware,
@@ -319,7 +332,8 @@ async def ask_question(req: AskRequest):
 @app.get("/health")
 async def health():
     key_set = bool(os.getenv("GEMINI_API_KEY"))
-    return {"status": "ok", "model": GEMINI_MODEL, "api_key_set": key_set, "storage": store.name}
+    return {"status": "ok", "model": GEMINI_MODEL, "api_key_set": key_set, "storage": store.name,
+            "access_key_required": bool(os.getenv("VIDYA_ACCESS_KEY"))}
 
 
 handler = Mangum(app, lifespan="off")
