@@ -17,6 +17,7 @@ Built for the AWS Bharat Builds hackathon.
 - Optional exam date per subject: the card counts down the days and shows how many hours a week the rest of the subject needs
 - Ask about the current lecture frame and get a short answer from Gemini
 - Saved questions with links back to the exact moment in the video
+- A streak line over the subjects: days in a row with a topic finished, and topics done in the last 7 days
 - Export progress to a JSON file and import it again, e.g. to move from the local backend to the deployed one
 - Runs locally; the backend can also be deployed to AWS Lambda
 

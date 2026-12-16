@@ -3,7 +3,7 @@ import binascii
 import hmac
 import math
 import os
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import List, Literal, Optional
 from uuid import uuid4
@@ -167,6 +167,7 @@ class SubjectUpdate(BaseModel):
 class ImportTopic(BaseModel):
     name: str = Field(min_length=1, max_length=MAX_NAME)
     status: Literal["completed", "in_progress", "not_started"] = "not_started"
+    completed_at: Optional[datetime] = None
 
 class ImportSubject(BaseModel):
     id: Optional[str] = Field(default=None, max_length=100)
@@ -218,14 +219,18 @@ async def replace_progress(req: SyllabusImport):
         seen.add(subject_id)
         topics = {}  # repeated names keep the first one
         for t in sub.topics:
-            if t.name.strip():
-                topics.setdefault(t.name.strip(), t.status)
+            if t.name.strip() and t.name.strip() not in topics:
+                topic = {"name": t.name.strip(), "status": t.status}
+                if t.status == "completed" and t.completed_at:
+                    stamp = t.completed_at if t.completed_at.tzinfo else t.completed_at.replace(tzinfo=timezone.utc)
+                    topic["completed_at"] = stamp.astimezone(timezone.utc).isoformat(timespec="seconds")
+                topics[topic["name"]] = topic
         subject = {
             "id": subject_id,
             "name": sub.name.strip(),
             "total_hours": sub.total_hours,
             "completed_hours": 0,
-            "topics": [{"name": name, "status": status} for name, status in topics.items()],
+            "topics": list(topics.values()),
         }
         if sub.exam_date:
             subject["exam_date"] = sub.exam_date.isoformat()
@@ -257,6 +262,12 @@ async def update_topic(req: TopicUpdate):
 
     old_status = topic["status"]
     topic["status"] = req.status
+    # When it was finished, for the streak and weekly count in the popup.
+    if req.status == "completed":
+        if old_status != "completed" or "completed_at" not in topic:
+            topic["completed_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    else:
+        topic.pop("completed_at", None)
 
     recalc_hours(subject)
 

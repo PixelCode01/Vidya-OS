@@ -68,7 +68,14 @@
     const saved = localStorage.getItem(SYLLABUS_KEY);
     if (saved) return JSON.parse(saved);
     const res = await fetch("mock_syllabus.json");
-    return res.json();
+    const data = await res.json();
+    // Give the sample's finished topics completion times over the last few days,
+    // so the streak line has something to show.
+    let n = 0;
+    for (const sub of data.subjects) for (const t of sub.topics) {
+      if (t.status === "completed") t.completed_at = new Date(Date.now() - (n++ % 4) * 864e5).toISOString();
+    }
+    return data;
   })();
   const save = s => localStorage.setItem(SYLLABUS_KEY, JSON.stringify(s));
 
@@ -128,10 +135,13 @@
         const topics = new Map();
         for (const t of sub.topics || []) {
           const name = (t.name || "").trim();
-          if (name && !topics.has(name)) topics.set(name, t.status || "not_started");
+          if (!name || topics.has(name)) continue;
+          const topic = { name, status: t.status || "not_started" };
+          if (topic.status === "completed" && t.completed_at) topic.completed_at = t.completed_at;
+          topics.set(name, topic);
         }
         const subject = { id, name: sub.name.trim(), total_hours: Number(sub.total_hours), completed_hours: 0,
-          topics: [...topics].map(([name, status]) => ({ name, status })) };
+          topics: [...topics.values()] };
         if (sub.exam_date) subject.exam_date = sub.exam_date;
         recalcHours(subject);
         subjects.push(subject);
@@ -150,6 +160,8 @@
         if (!topic) throw new HttpError(404, "Topic not found");
         const old = topic.status;
         topic.status = body.status;
+        if (body.status !== "completed") delete topic.completed_at;
+        else if (old !== "completed" || !topic.completed_at) topic.completed_at = new Date().toISOString();
         recalcHours(subject); save(s);
         return { ok: true, old_status: old, new_status: body.status, subject: summary(subject) };
       }

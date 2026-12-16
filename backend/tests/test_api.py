@@ -289,3 +289,26 @@ def test_import_cleans_up_and_validates(client):
     assert client.put("/progress", json={"subjects": [
         {"name": "X", "total_hours": 1, "topics": [{"name": "t", "status": "done"}]}]}).status_code == 422
     assert client.put("/progress", json=[]).status_code == 422
+
+
+def test_completion_time_is_kept_and_cleared(client):
+    subject = first_subject(client)
+    name = subject["topics"][0]["name"]
+    body = {"subject_id": subject["id"], "topic_name": name}
+    client.patch("/progress/topic", json={**body, "status": "completed"})
+    stamp = first_subject(client)["topics"][0]["completed_at"]
+    assert stamp.endswith("+00:00")
+    # marking it done again keeps the first time
+    client.patch("/progress/topic", json={**body, "status": "completed"})
+    assert first_subject(client)["topics"][0]["completed_at"] == stamp
+    client.patch("/progress/topic", json={**body, "status": "in_progress"})
+    assert "completed_at" not in first_subject(client)["topics"][0]
+
+    # a backup brings the time back; it's dropped on topics that aren't done
+    res = client.put("/progress", json={"subjects": [{"name": "OS", "total_hours": 10, "topics": [
+        {"name": "Paging", "status": "completed", "completed_at": "2026-05-01T10:00:00"},
+        {"name": "Threads", "status": "not_started", "completed_at": "2026-05-01T10:00:00+05:30"}]}]})
+    assert res.status_code == 200
+    topics = first_subject(client)["topics"]
+    assert topics[0]["completed_at"] == "2026-05-01T10:00:00+00:00"
+    assert "completed_at" not in topics[1]

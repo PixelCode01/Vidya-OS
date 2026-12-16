@@ -126,6 +126,36 @@ function subjectCard(subject) {
       el("button", { class: "delete-subject-btn", dataset: { action: "delete-subject" } }, "Delete subject")));
 }
 
+// Topics finished per day, for "N-day streak · M topics this week" above the cards.
+const subjectsById = new Map();
+
+function localDay(date) {
+  return `${date.getFullYear()}-${date.getMonth() + 1}-${date.getDate()}`;
+}
+
+function renderStreak() {
+  const line = document.getElementById("streak-line");
+  const stamps = [...subjectsById.values()].flatMap(s => s.topics)
+    .filter(t => t.status === "completed" && t.completed_at)
+    .map(t => new Date(t.completed_at));
+  if (!stamps.length) { line.classList.add("hidden"); return; }
+
+  const days = new Set(stamps.map(localDay));
+  const day = new Date();
+  // A streak still counts until the end of today, so start from yesterday if nothing's done yet today.
+  if (!days.has(localDay(day))) day.setDate(day.getDate() - 1);
+  let streak = 0;
+  while (days.has(localDay(day))) { streak++; day.setDate(day.getDate() - 1); }
+  const weekAgo = Date.now() - 7 * 864e5;
+  const week = stamps.filter(d => d.getTime() > weekAgo).length;
+
+  const parts = [];
+  if (streak) parts.push(el("span", null, el("strong", { text: `${streak}-day` }), " streak"));
+  parts.push(el("span", null, el("strong", { text: String(week) }), ` topic${week === 1 ? "" : "s"} done in the last 7 days`));
+  line.replaceChildren(...parts.flatMap((p, i) => i ? [" · ", p] : [p]));
+  line.classList.remove("hidden");
+}
+
 function showProgressError(message) {
   progressContainer.replaceChildren(
     el("div", { class: "error-state" },
@@ -136,6 +166,9 @@ async function loadProgress() {
   progressContainer.replaceChildren(spinner());
   try {
     const data = await api("/progress");
+    subjectsById.clear();
+    data.subjects.forEach(s => subjectsById.set(s.id, s));
+    renderStreak();
     if (!data.subjects.length) {
       progressContainer.replaceChildren(
         el("p", { class: "placeholder-hint", text: "No subjects yet. Add one from the + Add tab." }));
@@ -156,6 +189,8 @@ async function loadProgress() {
 }
 
 function replaceCard(subject) {
+  subjectsById.set(subject.id, subject);
+  renderStreak();
   const old = progressContainer.querySelector(`[data-subject-id="${CSS.escape(subject.id)}"]`);
   const card = subjectCard(subject);
   if (old) old.replaceWith(card); else progressContainer.append(card);
@@ -193,6 +228,8 @@ progressContainer.addEventListener("click", async e => {
       if (!confirm(`Delete "${name}" and all its topics?`)) { target.disabled = false; return; }
       await api(`/progress/subject/${encodeURIComponent(subjectId)}`, { method: "DELETE" });
       expanded.delete(subjectId);
+      subjectsById.delete(subjectId);
+      renderStreak();
       card.remove();
       if (!progressContainer.querySelector(".subject-card")) loadProgress();
       return;
