@@ -1,5 +1,6 @@
 const DEFAULT_API_BASE = "http://127.0.0.1:3000";
 let apiBase = DEFAULT_API_BASE;
+let accessKey = "";
 
 const progressContainer = document.getElementById("progress-container");
 const expanded = new Set(); // subject ids whose topic list is open
@@ -10,7 +11,7 @@ const expanded = new Set(); // subject ids whose topic list is open
 // video titles and model answers are not trusted markup.
 function el(tag, props = {}, ...children) {
   const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(props)) {
+  for (const [key, value] of Object.entries(props || {})) {
     if (value === undefined || value === null || value === false) continue;
     if (key === "class") node.className = value;
     else if (key === "text") node.textContent = value;
@@ -26,15 +27,17 @@ function el(tag, props = {}, ...children) {
 }
 
 async function api(path, options = {}) {
-  const res = await fetch(apiBase + path, {
-    ...options,
-    headers: options.body ? { "Content-Type": "application/json" } : undefined,
-  });
+  const headers = {};
+  if (options.body) headers["Content-Type"] = "application/json";
+  if (accessKey) headers["X-Access-Key"] = accessKey;
+  const res = await fetch(apiBase + path, { ...options, headers });
   let data = null;
   try { data = await res.json(); } catch { /* empty or non-JSON body */ }
   if (!res.ok) {
     const message = (data && (data.detail || data.answer)) || `Request failed (${res.status})`;
-    throw new Error(typeof message === "string" ? message : "Invalid request");
+    const err = new Error(typeof message === "string" ? message : "Invalid request");
+    err.status = res.status;
+    throw err;
   }
   return data;
 }
@@ -139,7 +142,12 @@ async function loadProgress() {
       return;
     }
     progressContainer.replaceChildren(...data.subjects.map(subjectCard));
-  } catch {
+  } catch (err) {
+    if (err.status) {
+      // the server answered, so it's up: say what it objected to
+      showProgressError(el("span", null, err.message));
+      return;
+    }
     showProgressError(el("span", null,
       `Can't reach the backend at ${apiBase}. Start it with `,
       el("code", { text: "uvicorn main:app --port 3000" }),
@@ -284,6 +292,7 @@ document.getElementById("add-subject-form").addEventListener("submit", async e =
 // ---- Backend URL setting ----
 
 const apiInput = document.getElementById("api-base");
+const keyInput = document.getElementById("access-key");
 const settingsResult = document.getElementById("settings-result");
 
 document.getElementById("settings-form").addEventListener("submit", async e => {
@@ -299,16 +308,28 @@ document.getElementById("settings-form").addEventListener("submit", async e => {
   }
   apiBase = value;
   apiInput.value = value;
+  accessKey = keyInput.value.trim();
+  // The key stays on this device (storage.local), unlike the URL, which syncs.
   await chrome.storage.sync.set({ apiBase: value });
+  await chrome.storage.local.set({ accessKey });
+  let health;
   try {
-    const health = await api("/health");
+    health = await api("/health");
+  } catch {
+    settingsResult.className = "add-result error";
+    settingsResult.textContent = "Saved, but the backend didn't answer at that URL.";
+    loadProgress();
+    return;
+  }
+  try {
+    await api("/progress");
     settingsResult.className = "add-result success";
     settingsResult.textContent = health.api_key_set
       ? "Saved. Backend is up."
       : "Saved. Backend is up, but GEMINI_API_KEY isn't set there.";
-  } catch {
+  } catch (err) {
     settingsResult.className = "add-result error";
-    settingsResult.textContent = "Saved, but the backend didn't answer at that URL.";
+    settingsResult.textContent = `Saved, but the backend refused the request: ${err.message}`;
   }
   loadProgress();
 });
@@ -454,8 +475,13 @@ questionInput.addEventListener("keydown", e => {
 renderHistory();
 chrome.storage.local.get(CURRENT_KEY).then(({ [CURRENT_KEY]: current }) => renderCurrent(current));
 
-chrome.storage.sync.get({ apiBase: DEFAULT_API_BASE }).then(({ apiBase: saved }) => {
+Promise.all([
+  chrome.storage.sync.get({ apiBase: DEFAULT_API_BASE }),
+  chrome.storage.local.get({ accessKey: "" }),
+]).then(([{ apiBase: saved }, { accessKey: key }]) => {
   apiBase = saved;
   apiInput.value = saved;
+  accessKey = key;
+  keyInput.value = key;
   loadProgress();
 });

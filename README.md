@@ -56,8 +56,8 @@ Hours are split evenly across topics, so finishing 3 of 6 topics in a 40-hour su
 
 ## Deploying to AWS
 
-1. Run `sam deploy --guided` in `backend/`. It asks for `GeminiApiKey` (hidden in the console) and optionally `GeminiModel`
-2. Copy the `VidyaOSApi` URL from the stack outputs into **Backend URL** in the extension's + Add tab
+1. Run `sam deploy --guided` in `backend/`. It asks for `GeminiApiKey`, an `AccessKey` of at least 16 characters (both hidden in the console) and optionally `GeminiModel`
+2. Copy the `VidyaOSApi` URL from the stack outputs into **Backend URL** in the extension's + Add tab, and the `AccessKey` you chose into the access key box below it
 
 The stack also creates a DynamoDB table for the syllabus, so progress survives new Lambda instances and every instance sees the same data. Each save checks a version number; if two requests change the syllabus at once, the later one gets a 409 and the extension asks you to try again.
 
@@ -69,6 +69,7 @@ The stack also creates a DynamoDB table for the syllabus, so progress survives n
 | `GEMINI_MODEL` | Gemini model to use (default `gemini-3.6-flash`) |
 | `SYLLABUS_TABLE` | DynamoDB table for progress; the SAM template sets it |
 | `SYLLABUS_PATH` | JSON file for progress when there is no table (default `backend/mock_syllabus.json`) |
+| `VIDYA_ACCESS_KEY` | if set, every request except `/health` needs it in the `X-Access-Key` header. The SAM template always sets it, since a deployed API URL is public |
 
 ## Tests
 
