@@ -6,8 +6,6 @@ Built for the AWS Bharat Builds hackathon.
 
 ![Marking topics done, then asking a question about a lecture](docs/demo.gif)
 
-The recording uses the sample syllabus. I had no Gemini key for it, so the video details and the answer come from a stand-in backend; the popup and extension code are the real ones.
-
 ![Ask AI and Progress tabs](docs/popup.png)
 
 ## Features
