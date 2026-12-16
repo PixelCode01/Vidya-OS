@@ -1,16 +1,17 @@
 import base64
 import binascii
-import json
 import os
 from pathlib import Path
 from typing import List
 from uuid import uuid4
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from mangum import Mangum
 from pydantic import BaseModel, Field
+
+from store import Conflict, make_store
 
 from google import genai
 from google.genai import types
@@ -28,28 +29,25 @@ SEED_PATH = Path(__file__).parent / "mock_syllabus.json"
 GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-3.6-flash")
 
 
-def _default_store() -> Path:
-    # On Lambda the code directory is read-only, so writing back to
-    # mock_syllabus.json failed on every update. /tmp is the writable spot.
-    if os.getenv("AWS_LAMBDA_FUNCTION_NAME"):
-        return Path("/tmp/syllabus.json")
-    return SEED_PATH
+store = make_store(SEED_PATH)
+
+# The syllabus for the request being handled. It is loaded fresh for every
+# /progress request: with DynamoDB several Lambda instances share the data,
+# so a copy cached at startup would go stale.
+_syllabus: dict = {}
+_version = None
 
 
-SYLLABUS_PATH = Path(os.getenv("SYLLABUS_PATH") or _default_store())
-
-# Load syllabus into memory at startup so updates are instant
-# and we don't hammer the disk on every request.
-with open(SYLLABUS_PATH if SYLLABUS_PATH.exists() else SEED_PATH) as f:
-    _syllabus: dict = json.load(f)
+def load_syllabus():
+    global _syllabus, _version
+    _syllabus, _version = store.load()
 
 
 def save_syllabus():
-    # Write to a temp file first so a crash mid-write can't leave broken JSON.
-    tmp_path = SYLLABUS_PATH.with_suffix(".tmp")
-    with open(tmp_path, "w") as f:
-        json.dump(_syllabus, f, indent=2)
-    os.replace(tmp_path, SYLLABUS_PATH)
+    global _version
+    store.save(_syllabus, _version)
+    if _version is not None:
+        _version += 1
 
 
 def find_subject(subject_id: str) -> dict:
@@ -126,6 +124,18 @@ class NewSubject(BaseModel):
 
 
 # ---- Progress endpoints ----
+
+@app.middleware("http")
+async def fresh_syllabus(request: Request, call_next):
+    if request.url.path.startswith("/progress"):
+        load_syllabus()
+    return await call_next(request)
+
+
+@app.exception_handler(Conflict)
+async def on_conflict(request: Request, exc: Conflict):
+    return JSONResponse(status_code=409, content={"detail": "The syllabus was changed by another request. Reload and try again."})
+
 
 @app.get("/progress")
 async def get_progress():
@@ -268,7 +278,7 @@ async def ask_question(req: AskRequest):
 @app.get("/health")
 async def health():
     key_set = bool(os.getenv("GEMINI_API_KEY"))
-    return {"status": "ok", "model": GEMINI_MODEL, "api_key_set": key_set}
+    return {"status": "ok", "model": GEMINI_MODEL, "api_key_set": key_set, "storage": store.name}
 
 
 handler = Mangum(app, lifespan="off")

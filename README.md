@@ -18,7 +18,7 @@ Built for the AWS Bharat Builds hackathon.
 
 ## How it's built
 
-- **Backend:** FastAPI in `backend/main.py`, storing the syllabus in a JSON file
+- **Backend:** FastAPI in `backend/main.py`. The syllabus is a JSON file locally and a DynamoDB item when deployed (`backend/store.py`)
 - **AI:** Gemini through the `google-genai` SDK
 - **AWS:** the app is wrapped with Mangum, and `backend/template.yaml` is an AWS SAM template, so the same code runs with `uvicorn`, `sam local start-api` or on Lambda behind API Gateway
 - **Extension:** Manifest V3, plain JavaScript (`extension/`)
@@ -58,7 +58,7 @@ Hours are split evenly across topics, so finishing 3 of 6 topics in a 40-hour su
 1. Run `sam deploy --guided` in `backend/`. It asks for `GeminiApiKey` (hidden in the console) and optionally `GeminiModel`
 2. Copy the `VidyaOSApi` URL from the stack outputs into **Backend URL** in the extension's + Add tab
 
-On Lambda the syllabus is saved to `/tmp`, which is cleared when Lambda starts a new instance. That's fine for a demo; real use would need DynamoDB or S3.
+The stack also creates a DynamoDB table for the syllabus, so progress survives new Lambda instances and every instance sees the same data. Each save checks a version number; if two requests change the syllabus at once, the later one gets a 409 and the extension asks you to try again.
 
 ## Settings
 
@@ -66,7 +66,8 @@ On Lambda the syllabus is saved to `/tmp`, which is cleared when Lambda starts a
 | --- | --- |
 | `GEMINI_API_KEY` | needed for the Ask feature |
 | `GEMINI_MODEL` | Gemini model to use (default `gemini-3.6-flash`) |
-| `SYLLABUS_PATH` | where progress is saved (default `backend/mock_syllabus.json`, or `/tmp/syllabus.json` on Lambda) |
+| `SYLLABUS_TABLE` | DynamoDB table for progress; the SAM template sets it |
+| `SYLLABUS_PATH` | JSON file for progress when there is no table (default `backend/mock_syllabus.json`) |
 
 ## Tests
 

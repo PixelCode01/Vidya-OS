@@ -31,6 +31,12 @@ Resources:
       Handler: main.handler
       Runtime: python3.11
       CodeUri: ./
+      Environment:
+        Variables:
+          SYLLABUS_TABLE: !Ref SyllabusTable
+      Policies:
+        - DynamoDBCrudPolicy:
+            TableName: !Ref SyllabusTable
       Events:
         ApiRoot:
           Type: Api
@@ -42,6 +48,18 @@ Resources:
           Properties:
             Path: /
             Method: ANY
+
+  # One item holds the whole syllabus plus a version number (see store.py).
+  SyllabusTable:
+    Type: AWS::DynamoDB::Table
+    Properties:
+      BillingMode: PAY_PER_REQUEST
+      AttributeDefinitions:
+        - AttributeName: pk
+          AttributeType: S
+      KeySchema:
+        - AttributeName: pk
+          KeyType: HASH
 
 Outputs:
   VidyaOSApi:

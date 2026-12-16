@@ -133,11 +133,12 @@ def test_blank_topic_is_rejected(client):
     assert res.status_code == 422
 
 
-def test_lambda_uses_tmp(monkeypatch):
+def test_lambda_without_a_table_uses_tmp(monkeypatch):
     monkeypatch.delenv("SYLLABUS_PATH", raising=False)
+    monkeypatch.delenv("SYLLABUS_TABLE", raising=False)
     monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "vidya")
-    import main
-    assert main._default_store() == Path("/tmp/syllabus.json")
+    from store import make_store
+    assert make_store(BACKEND / "mock_syllabus.json").path == Path("/tmp/syllabus.json")
 
 
 def test_current_topic(client):
@@ -174,11 +175,11 @@ def test_lambda_handler_serves_progress_and_saves_to_tmp(tmp_path, monkeypatch):
     """The SAM template points Lambda at main.handler; exercise it with API Gateway events."""
     monkeypatch.delenv("SYLLABUS_PATH", raising=False)
     monkeypatch.setenv("AWS_LAMBDA_FUNCTION_NAME", "vidya")
+    monkeypatch.delenv("SYLLABUS_TABLE", raising=False)
     store = tmp_path / "syllabus.json"
+    monkeypatch.setenv("SYLLABUS_PATH", str(store))  # stands in for /tmp
     import main
-    monkeypatch.setattr(main, "_default_store", lambda: store)
     importlib.reload(main)
-    monkeypatch.setattr(main, "SYLLABUS_PATH", store)
 
     res = main.handler(api_gateway_event("GET", "/progress"), None)
     assert res["statusCode"] == 200
