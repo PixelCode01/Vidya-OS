@@ -334,6 +334,55 @@ document.getElementById("settings-form").addEventListener("submit", async e => {
   loadProgress();
 });
 
+// ---- Backup ----
+
+const backupResult = document.getElementById("backup-result");
+const importFile = document.getElementById("import-file");
+
+function showBackupResult(ok, text) {
+  backupResult.className = `add-result ${ok ? "success" : "error"}`;
+  backupResult.textContent = text;
+}
+
+document.getElementById("export-btn").addEventListener("click", async () => {
+  try {
+    const data = await api("/progress");
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+    const link = el("a", { href: URL.createObjectURL(blob), download: `vidya-progress-${new Date().toISOString().slice(0, 10)}.json` });
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    showBackupResult(true, `Exported ${data.subjects.length} subjects.`);
+  } catch (err) {
+    showBackupResult(false, `Export failed: ${err.message}`);
+  }
+});
+
+document.getElementById("import-btn").addEventListener("click", () => importFile.click());
+
+importFile.addEventListener("change", async () => {
+  const file = importFile.files[0];
+  importFile.value = "";
+  if (!file) return;
+  let data;
+  try {
+    data = JSON.parse(await file.text());
+    if (!Array.isArray(data.subjects)) throw new Error();
+  } catch {
+    showBackupResult(false, "That file isn't a Vidya-OS export.");
+    return;
+  }
+  if (!confirm(`Replace all your progress with the ${data.subjects.length} subjects in ${file.name}?`)) return;
+  try {
+    const result = await api("/progress", { method: "PUT", body: JSON.stringify(data) });
+    showBackupResult(true, `Imported ${result.subjects} subjects.`);
+    loadProgress();
+  } catch (err) {
+    showBackupResult(false, `Import failed: ${err.message}`);
+  }
+});
+
 // ---- Ask AI ----
 
 const questionInput = document.getElementById("question-input");

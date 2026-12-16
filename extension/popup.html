@@ -84,6 +84,17 @@
       <button type="submit" class="submit-btn">Save</button>
       <div id="settings-result" class="add-result"></div>
     </form>
+
+    <div class="panel-header settings-header">
+      <span class="section-title">Backup</span>
+      <span class="section-hint">Save progress to a file, or restore it</span>
+    </div>
+    <div class="backup-row">
+      <button type="button" class="submit-btn secondary-btn" id="export-btn">Export</button>
+      <button type="button" class="submit-btn secondary-btn" id="import-btn">Import…</button>
+      <input type="file" id="import-file" accept="application/json,.json" hidden />
+    </div>
+    <div id="backup-result" class="add-result"></div>
   </div>
 
   </main>

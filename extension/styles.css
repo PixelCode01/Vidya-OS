@@ -388,6 +388,10 @@ h1.logo-text { margin: 0; }
 .delete-subject-btn:hover { color: var(--red); }
 
 .settings-header { margin-top: 18px; }
+.backup-row { display: flex; gap: 8px; padding: 4px 16px 8px; }
+#backup-result { padding: 0 16px 16px; }
+.backup-row .submit-btn { flex: 1; }
+.secondary-btn { background: var(--bg-elevated); border: 1px solid var(--border); color: var(--text-primary); }
 
 /* ---- Question history ---- */
 .history-header { margin-top: 16px; }

@@ -250,3 +250,42 @@ def test_access_key(client, monkeypatch):
 def test_no_access_key_by_default(client):
     assert client.get("/progress").status_code == 200
     assert client.get("/health").json()["access_key_required"] is False
+
+
+def test_backup_round_trip(client, tmp_path):
+    backup = client.get("/progress").json()
+    backup["subjects"][0]["topics"][0]["status"] = "not_started"
+
+    # starting over, then restoring the file brings everything back
+    for subject in client.get("/progress").json()["subjects"]:
+        client.delete(f"/progress/subject/{subject['id']}")
+    assert client.get("/progress").json()["subjects"] == []
+
+    res = client.put("/progress", json=backup)
+    assert res.status_code == 200
+    restored = client.get("/progress").json()
+    assert [s["id"] for s in restored["subjects"]] == [s["id"] for s in backup["subjects"]]
+    assert restored["subjects"][0]["topics"][0]["status"] == "not_started"
+    assert restored["subjects"][0]["percent"] < backup["subjects"][0]["percent"]
+    saved = json.loads((tmp_path / "syllabus.json").read_text())
+    assert len(saved["subjects"]) == len(backup["subjects"])
+
+
+def test_import_cleans_up_and_validates(client):
+    res = client.put("/progress", json={"subjects": [
+        {"name": "Compilers", "total_hours": 30, "topics": [
+            {"name": "Parsing", "status": "completed"}, {"name": " Parsing ", "status": "not_started"},
+            {"name": "Codegen"}]},
+        {"id": "dup", "name": "A", "total_hours": 5},
+        {"id": "dup", "name": "B", "total_hours": 5},
+    ]})
+    assert res.status_code == 200
+    subjects = client.get("/progress").json()["subjects"]
+    assert [t["name"] for t in subjects[0]["topics"]] == ["Parsing", "Codegen"]
+    assert subjects[0]["completed_hours"] == 15
+    assert len({s["id"] for s in subjects}) == 3
+
+    assert client.put("/progress", json={"subjects": [{"name": "X", "total_hours": 0}]}).status_code == 422
+    assert client.put("/progress", json={"subjects": [
+        {"name": "X", "total_hours": 1, "topics": [{"name": "t", "status": "done"}]}]}).status_code == 422
+    assert client.put("/progress", json=[]).status_code == 422

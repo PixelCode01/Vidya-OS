@@ -117,6 +117,32 @@
     if (path === "/progress" && method === "GET") {
       return { student: s.student, branch: s.branch, semester: s.semester, subjects: s.subjects.map(summary) };
     }
+    if (path === "/progress" && method === "PUT") {
+      const subjects = [];
+      const seen = new Set();
+      for (const sub of body.subjects || []) {
+        if (!sub.name || !(sub.total_hours > 0)) throw new HttpError(422, "Each subject needs a name and total_hours");
+        let id = sub.id;
+        if (!id || seen.has(id)) id = `${sub.name.toLowerCase().replace(/[^a-z0-9]/g, "_").slice(0, 12)}_${Math.random().toString(16).slice(2, 6)}`;
+        seen.add(id);
+        const topics = new Map();
+        for (const t of sub.topics || []) {
+          const name = (t.name || "").trim();
+          if (name && !topics.has(name)) topics.set(name, t.status || "not_started");
+        }
+        const subject = { id, name: sub.name.trim(), total_hours: Number(sub.total_hours), completed_hours: 0,
+          topics: [...topics].map(([name, status]) => ({ name, status })) };
+        if (sub.exam_date) subject.exam_date = sub.exam_date;
+        recalcHours(subject);
+        subjects.push(subject);
+      }
+      s.student = body.student || s.student;
+      s.branch = body.branch || s.branch;
+      s.semester = body.semester || s.semester;
+      s.subjects = subjects;
+      save(s);
+      return { ok: true, subjects: subjects.length };
+    }
     if (path === "/progress/topic") {
       if (method === "PATCH") {
         const subject = find(body.subject_id);

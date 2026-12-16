@@ -5,7 +5,7 @@ import math
 import os
 from datetime import date
 from pathlib import Path
-from typing import List, Optional
+from typing import List, Literal, Optional
 from uuid import uuid4
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -70,6 +70,10 @@ def find_subject(subject_id: str) -> dict:
     if not subject:
         raise HTTPException(404, "Subject not found")
     return subject
+
+
+def new_subject_slug(name: str) -> str:
+    return "".join(c if c.isalnum() else "_" for c in name.lower())[:12]
 
 
 def recalc_hours(subject: dict) -> None:
@@ -158,6 +162,25 @@ class NewSubject(BaseModel):
 class SubjectUpdate(BaseModel):
     exam_date: Optional[date] = None  # null clears it
 
+# A whole syllabus, as GET /progress returns it, for restoring a backup or
+# moving progress between backends. Computed fields like percent are ignored.
+class ImportTopic(BaseModel):
+    name: str = Field(min_length=1, max_length=MAX_NAME)
+    status: Literal["completed", "in_progress", "not_started"] = "not_started"
+
+class ImportSubject(BaseModel):
+    id: Optional[str] = Field(default=None, max_length=100)
+    name: str = Field(min_length=1, max_length=MAX_NAME)
+    total_hours: int = Field(gt=0, le=10000)
+    exam_date: Optional[date] = None
+    topics: List[ImportTopic] = Field(default=[], max_length=MAX_TOPICS)
+
+class SyllabusImport(BaseModel):
+    student: str = Field(default="", max_length=MAX_NAME)
+    branch: str = Field(default="", max_length=MAX_NAME)
+    semester: Optional[int] = Field(default=None, ge=1, le=20)
+    subjects: List[ImportSubject] = Field(max_length=50)
+
 
 # ---- Progress endpoints ----
 
@@ -181,6 +204,42 @@ async def get_progress():
         "semester": _syllabus["semester"],
         "subjects": [build_summary(s) for s in _syllabus["subjects"]],
     }
+
+
+@app.put("/progress")
+async def replace_progress(req: SyllabusImport):
+    """Replace the whole syllabus, e.g. with a file saved from GET /progress."""
+    global _syllabus
+    subjects, seen = [], set()
+    for sub in req.subjects:
+        subject_id = sub.id
+        if not subject_id or subject_id in seen:
+            subject_id = f"{new_subject_slug(sub.name)}_{uuid4().hex[:4]}"
+        seen.add(subject_id)
+        topics = {}  # repeated names keep the first one
+        for t in sub.topics:
+            if t.name.strip():
+                topics.setdefault(t.name.strip(), t.status)
+        subject = {
+            "id": subject_id,
+            "name": sub.name.strip(),
+            "total_hours": sub.total_hours,
+            "completed_hours": 0,
+            "topics": [{"name": name, "status": status} for name, status in topics.items()],
+        }
+        if sub.exam_date:
+            subject["exam_date"] = sub.exam_date.isoformat()
+        recalc_hours(subject)
+        subjects.append(subject)
+
+    _syllabus = {
+        "student": req.student or _syllabus.get("student", ""),
+        "branch": req.branch or _syllabus.get("branch", ""),
+        "semester": req.semester or _syllabus.get("semester"),
+        "subjects": subjects,
+    }
+    save_syllabus()
+    return {"ok": True, "subjects": len(subjects)}
 
 
 @app.patch("/progress/topic")
@@ -243,8 +302,7 @@ async def add_subject(req: NewSubject):
     name = req.name.strip()
     if not name:
         raise HTTPException(422, "Subject name can't be blank")
-    slug = "".join(c if c.isalnum() else "_" for c in name.lower())[:12]
-    subject_id = f"{slug}_{uuid4().hex[:4]}"
+    subject_id = f"{new_subject_slug(name)}_{uuid4().hex[:4]}"
 
     # Drop blank lines and repeated topic names, keeping the first occurrence.
     topic_names = list(dict.fromkeys(t.strip() for t in req.topics if t.strip()))
