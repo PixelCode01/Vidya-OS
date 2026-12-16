@@ -571,3 +571,8 @@ Promise.all([
   keyInput.value = key;
   loadProgress();
 });
+
+// Focus mode: focus.js on YouTube pages watches this setting and applies it at once.
+const focusToggle = document.getElementById("focus-mode");
+chrome.storage.local.get("focusMode").then(({ focusMode }) => { focusToggle.checked = !!focusMode; });
+focusToggle.addEventListener("change", () => chrome.storage.local.set({ focusMode: focusToggle.checked }));

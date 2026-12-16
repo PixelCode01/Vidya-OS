@@ -22,6 +22,11 @@
     {
       "matches": ["https://www.youtube.com/watch*"],
       "js": ["content.js"]
+    },
+    {
+      "matches": ["https://www.youtube.com/*"],
+      "js": ["focus.js"],
+      "run_at": "document_start"
     }
   ],
   "background": {
