@@ -63,8 +63,8 @@
       <span class="section-title">Add New Subject</span>
     </div>
     <form class="add-form" id="add-subject-form">
-      <input type="text" id="subject-name" class="form-input" placeholder="Subject name (e.g. Machine Learning)" required />
-      <input type="number" id="subject-hours" class="form-input" placeholder="Total hours (e.g. 40)" min="1" required />
+      <input type="text" id="subject-name" class="form-input" maxlength="200" placeholder="Subject name (e.g. Machine Learning)" required />
+      <input type="number" id="subject-hours" class="form-input" placeholder="Total hours (e.g. 40)" min="1" max="10000" required />
       <textarea id="subject-topics" class="form-input topic-input"
         placeholder="Topics, one per line:&#10;Introduction to ML&#10;Linear Regression&#10;Neural Networks"></textarea>
       <button type="submit" class="submit-btn" id="add-subject-btn">Add Subject</button>

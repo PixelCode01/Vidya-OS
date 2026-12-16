@@ -190,3 +190,20 @@ def test_lambda_handler_serves_progress_and_saves_to_tmp(tmp_path, monkeypatch):
                                          {"name": "Compilers", "total_hours": 10, "topics": ["Parsing"]}), None)
     assert add["statusCode"] == 200
     assert "Compilers" in store.read_text()
+
+
+def test_oversized_input_is_rejected(client):
+    long_name = "x" * 201
+    post_subject = lambda **kw: client.post("/progress/subject", json={"name": "ML", "total_hours": 10, "topics": [], **kw})
+    assert post_subject(name=long_name).status_code == 422
+    assert post_subject(topics=[long_name]).status_code == 422
+    assert post_subject(topics=[f"t{i}" for i in range(201)]).status_code == 422
+    assert post_subject(total_hours=10001).status_code == 422
+
+    subject = first_subject(client)
+    url = f"/progress/topic?subject_id={subject['id']}"
+    assert client.post(url, json={"name": long_name}).status_code == 422
+
+    subject_id = post_subject(topics=[f"t{i}" for i in range(200)]).json()["subject"]["id"]
+    res = client.post(f"/progress/topic?subject_id={subject_id}", json={"name": "one more"})
+    assert res.status_code == 422

@@ -109,18 +109,23 @@ class AskRequest(BaseModel):
     user_question: str = Field(min_length=1, max_length=2000)
     image: str = ""  # data URL or base64 JPEG; may be empty if capture failed
 
+# Limits keep the whole syllabus well under DynamoDB's 400 KB item size,
+# since it is stored as a single item.
+MAX_NAME = 200
+MAX_TOPICS = 200
+
 class TopicUpdate(BaseModel):
-    subject_id: str
-    topic_name: str
+    subject_id: str = Field(max_length=100)
+    topic_name: str = Field(max_length=MAX_NAME)
     status: str  # checked in the handler so the error lists the valid values
 
 class NewTopic(BaseModel):
-    name: str = Field(min_length=1)
+    name: str = Field(min_length=1, max_length=MAX_NAME)
 
 class NewSubject(BaseModel):
-    name: str = Field(min_length=1)
-    total_hours: int = Field(gt=0)
-    topics: List[str]  # list of topic names to seed the subject with
+    name: str = Field(min_length=1, max_length=MAX_NAME)
+    total_hours: int = Field(gt=0, le=10000)
+    topics: List[str] = Field(max_length=MAX_TOPICS)  # topic names to seed the subject with
 
 
 # ---- Progress endpoints ----
@@ -179,6 +184,8 @@ async def add_topic(subject_id: str, req: NewTopic):
 
     if any(t["name"] == name for t in subject["topics"]):
         raise HTTPException(409, "Topic already exists")
+    if len(subject["topics"]) >= MAX_TOPICS:
+        raise HTTPException(422, f"A subject can have at most {MAX_TOPICS} topics")
 
     subject["topics"].append({"name": name, "status": "not_started"})
     recalc_hours(subject)  # a new topic lowers the completed share
@@ -210,6 +217,8 @@ async def add_subject(req: NewSubject):
 
     # Drop blank lines and repeated topic names, keeping the first occurrence.
     topic_names = list(dict.fromkeys(t.strip() for t in req.topics if t.strip()))
+    if any(len(t) > MAX_NAME for t in topic_names):
+        raise HTTPException(422, f"Topic names can be at most {MAX_NAME} characters")
 
     new_subject = {
         "id": subject_id,
