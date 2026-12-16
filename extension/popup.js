@@ -108,7 +108,6 @@ function subjectCard(subject) {
 function showProgressError(message) {
   progressContainer.replaceChildren(
     el("div", { class: "error-state" },
-      el("span", { class: "error-icon", text: "⚡" }),
       el("p", null, message)));
 }
 
@@ -380,10 +379,9 @@ function renderCurrent(current) {
   answerBox.className = "answer-box success";
   answerBox.replaceChildren(
     el("div", { class: "answer-meta" },
-      el("span", { class: "tag", text: `📺 ${shortTitle}` }),
-      el("span", { class: "tag", text: `⏱ ${current.timestamp}` }),
-      !current.hasImage && el("span", { class: "tag", text: "no screenshot" }),
-      el("span", { class: "tag gemini-tag", text: "✦ Gemini" })),
+      el("span", { class: "tag", text: shortTitle }),
+      el("span", { class: "tag", text: `at ${current.timestamp}` }),
+      !current.hasImage && el("span", { class: "tag", text: "no screenshot" })),
     el("p", { class: "history-question", text: current.question }),
     el("p", { class: "answer-text", text: current.answer }));
 }
