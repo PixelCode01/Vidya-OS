@@ -77,3 +77,7 @@ The tests cover the progress API and `/ask`, with Gemini replaced by a fake clie
 ## Known issues
 
 - `sam local start-api` needs Docker running.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
