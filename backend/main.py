@@ -1,8 +1,10 @@
 import base64
 import binascii
+import math
 import os
+from datetime import date
 from pathlib import Path
-from typing import List
+from typing import List, Optional
 from uuid import uuid4
 
 from fastapi import FastAPI, HTTPException, Request
@@ -82,13 +84,25 @@ def build_summary(subject: dict) -> dict:
     else:
         current_topic = "No topics yet"
 
+    remaining = total - done
+    exam = subject.get("exam_date")
+    days_left = hours_per_week = None
+    if exam:
+        days_left = (date.fromisoformat(exam) - date.today()).days
+        if days_left > 0 and remaining > 0:
+            # Spread what's left evenly over the days until the exam.
+            hours_per_week = math.ceil(remaining / days_left * 7 * 10) / 10
+
     return {
         "id": subject["id"],
         "name": subject["name"],
+        "exam_date": exam,
+        "days_left": days_left,
+        "hours_per_week": hours_per_week,
         "percent": pct,
         "completed_hours": done,
         "total_hours": total,
-        "remaining_hours": total - done,
+        "remaining_hours": remaining,
         "current_topic": current_topic,
         "topics": subject["topics"],
     }
@@ -126,6 +140,10 @@ class NewSubject(BaseModel):
     name: str = Field(min_length=1, max_length=MAX_NAME)
     total_hours: int = Field(gt=0, le=10000)
     topics: List[str] = Field(max_length=MAX_TOPICS)  # topic names to seed the subject with
+    exam_date: Optional[date] = None
+
+class SubjectUpdate(BaseModel):
+    exam_date: Optional[date] = None  # null clears it
 
 
 # ---- Progress endpoints ----
@@ -227,10 +245,24 @@ async def add_subject(req: NewSubject):
         "completed_hours": 0,
         "topics": [{"name": t, "status": "not_started"} for t in topic_names],
     }
+    if req.exam_date:
+        new_subject["exam_date"] = req.exam_date.isoformat()
 
     _syllabus["subjects"].append(new_subject)
     save_syllabus()
     return {"ok": True, "subject": build_summary(new_subject)}
+
+
+@app.patch("/progress/subject/{subject_id}")
+async def update_subject(subject_id: str, req: SubjectUpdate):
+    """Set or clear a subject's exam date."""
+    subject = find_subject(subject_id)
+    if req.exam_date:
+        subject["exam_date"] = req.exam_date.isoformat()
+    else:
+        subject.pop("exam_date", None)
+    save_syllabus()
+    return {"ok": True, "subject": build_summary(subject)}
 
 
 @app.delete("/progress/subject/{subject_id}")

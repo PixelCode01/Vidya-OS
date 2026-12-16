@@ -207,3 +207,28 @@ def test_oversized_input_is_rejected(client):
     subject_id = post_subject(topics=[f"t{i}" for i in range(200)]).json()["subject"]["id"]
     res = client.post(f"/progress/topic?subject_id={subject_id}", json={"name": "one more"})
     assert res.status_code == 422
+
+
+def test_exam_date_gives_hours_per_week(client):
+    from datetime import date, timedelta
+
+    exam = (date.today() + timedelta(days=14)).isoformat()
+    res = client.post("/progress/subject", json={"name": "Compilers", "total_hours": 30,
+                                                 "topics": ["Lexing", "Parsing", "Codegen"], "exam_date": exam})
+    subject = res.json()["subject"]
+    assert subject["exam_date"] == exam and subject["days_left"] == 14
+    assert subject["hours_per_week"] == 15.0  # 30 hours over two weeks
+
+    sid = subject["id"]
+    client.patch("/progress/topic", json={"subject_id": sid, "topic_name": "Lexing", "status": "completed"})
+    subject = next(s for s in client.get("/progress").json()["subjects"] if s["id"] == sid)
+    assert subject["hours_per_week"] == 10.0  # 20 left
+
+    res = client.patch(f"/progress/subject/{sid}", json={"exam_date": None})
+    assert res.json()["subject"]["exam_date"] is None and res.json()["subject"]["hours_per_week"] is None
+    assert client.patch(f"/progress/subject/{sid}", json={"exam_date": "soon"}).status_code == 422
+    assert client.patch("/progress/subject/nope", json={"exam_date": exam}).status_code == 404
+
+    past = (date.today() - timedelta(days=2)).isoformat()
+    subject = client.patch(f"/progress/subject/{sid}", json={"exam_date": past}).json()["subject"]
+    assert subject["days_left"] == -2 and subject["hours_per_week"] is None

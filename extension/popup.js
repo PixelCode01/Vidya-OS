@@ -82,6 +82,19 @@ function youtubeSearchUrl(subjectName, topicName) {
   return `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
 }
 
+function examLine(subject) {
+  if (!subject.exam_date) return null;
+  const d = subject.days_left;
+  let text;
+  if (d < 0) text = `Exam was ${-d} day${d === -1 ? "" : "s"} ago`;
+  else if (d === 0) text = "Exam today";
+  else text = `Exam in ${d} day${d === 1 ? "" : "s"}`;
+  if (subject.hours_per_week) text += ` · ${subject.hours_per_week} h/week to finish`;
+  else if (subject.remaining_hours === 0 && d >= 0) text += " · all covered";
+  const urgent = d >= 0 && d <= 7 && subject.remaining_hours > 0;
+  return el("div", { class: `exam-line${urgent ? " urgent" : ""}`, text });
+}
+
 function subjectCard(subject) {
   const level = subject.percent >= 80 ? "high" : subject.percent >= 40 ? "mid" : "low";
   const open = expanded.has(subject.id);
@@ -96,12 +109,17 @@ function subjectCard(subject) {
       el("div", { class: "subject-meta" },
         el("span", { text: `${subject.completed_hours}/${subject.total_hours} hrs` }),
         el("span", { class: "current-topic", text: `▶ ${subject.current_topic}` }),
-        el("span", { class: "expand-hint", text: open ? "↑ hide" : "↓ topics" }))),
+        el("span", { class: "expand-hint", text: open ? "↑ hide" : "↓ topics" })),
+      examLine(subject)),
     el("div", { class: `topic-list${open ? "" : " hidden"}` },
       subject.topics.map(topic => topicRow(subject, topic)),
       el("form", { class: "add-topic-row", dataset: { action: "add-topic" } },
         el("input", { type: "text", class: "add-topic-input", placeholder: "New topic...", maxlength: "200" }),
         el("button", { type: "submit", class: "t-btn add-topic-btn", title: "Add topic" }, "+")),
+      el("form", { class: "exam-row", dataset: { action: "exam-date" } },
+        el("label", { text: "Exam date" },
+          el("input", { type: "date", class: "exam-input", value: subject.exam_date || "" })),
+        el("button", { type: "submit", class: "t-btn", title: "Save exam date" }, "Save")),
       el("button", { class: "delete-subject-btn", dataset: { action: "delete-subject" } }, "Delete subject")));
 }
 
@@ -138,7 +156,7 @@ function replaceCard(subject) {
 // One delegated handler for every card, including ones added later.
 progressContainer.addEventListener("click", async e => {
   const target = e.target.closest("[data-action]");
-  if (!target || target.dataset.action === "add-topic") return;
+  if (!target || target.dataset.action === "add-topic" || target.dataset.action === "exam-date") return;
   const card = target.closest(".subject-card");
   if (!card) return;
   const subjectId = card.dataset.subjectId;
@@ -194,6 +212,20 @@ progressContainer.addEventListener("click", async e => {
 progressContainer.addEventListener("submit", async e => {
   e.preventDefault();
   const form = e.target;
+  if (form.dataset.action === "exam-date") {
+    const subjectId = form.closest(".subject-card").dataset.subjectId;
+    const value = form.querySelector("input").value;  // "" clears the date
+    try {
+      const result = await api(`/progress/subject/${encodeURIComponent(subjectId)}`, {
+        method: "PATCH",
+        body: JSON.stringify({ exam_date: value || null }),
+      });
+      replaceCard(result.subject);
+    } catch (err) {
+      form.querySelector("button").title = err.message;
+    }
+    return;
+  }
   const input = form.querySelector("input");
   const name = input.value.trim();
   if (!name) return;
@@ -224,6 +256,7 @@ document.getElementById("add-subject-form").addEventListener("submit", async e =
   const form = e.target;
   const name = document.getElementById("subject-name").value.trim();
   const hours = parseInt(document.getElementById("subject-hours").value, 10);
+  const examDate = document.getElementById("subject-exam").value || null;
   const topics = document.getElementById("subject-topics").value
     .split("\n").map(t => t.trim()).filter(Boolean);
 
@@ -235,7 +268,7 @@ document.getElementById("add-subject-form").addEventListener("submit", async e =
   try {
     await api("/progress/subject", {
       method: "POST",
-      body: JSON.stringify({ name, total_hours: hours, topics }),
+      body: JSON.stringify({ name, total_hours: hours, topics, exam_date: examDate }),
     });
     result.className = "add-result success";
     result.textContent = `"${name}" added.`;

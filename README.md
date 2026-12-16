@@ -12,6 +12,7 @@ Built for the AWS Bharat Builds hackathon.
 
 - Progress bar per subject, with topics you can mark done, in progress or not started
 - Add and remove subjects and topics from the popup
+- Optional exam date per subject: the card counts down the days and shows how many hours a week the rest of the subject needs
 - Ask about the current lecture frame and get a short answer from Gemini
 - Saved questions with links back to the exact moment in the video
 - Runs locally; the backend can also be deployed to AWS Lambda
@@ -45,9 +46,9 @@ Then load the extension:
 
 ## Using it
 
-**Progress:** click a subject to see its topics. ✓ marks a topic done, ▶ in progress, ↺ resets it, 🔍 searches YouTube for lectures on it and ✕ removes it. You can add topics at the bottom of the list or delete the subject.
+**Progress:** click a subject to see its topics. ✓ marks a topic done, ▶ in progress, ↺ resets it, 🔍 searches YouTube for lectures on it and ✕ removes it. You can add topics at the bottom of the list, set the exam date or delete the subject.
 
-**+ Add:** create a subject with a name, total hours and topics (one per line). This tab also has the backend URL setting, used when the backend isn't on `http://127.0.0.1:3000`. Saving it checks the connection and tells you if the server has no Gemini key.
+**+ Add:** create a subject with a name, total hours, topics (one per line) and an optional exam date. This tab also has the backend URL setting, used when the backend isn't on `http://127.0.0.1:3000`. Saving it checks the connection and tells you if the server has no Gemini key.
 
 **Ask AI:** pause a YouTube lecture, type a question and press Enter. If the page can't be captured, the question is sent without a screenshot. The request runs in the extension's background worker, so you can close the popup while you wait; the answer is there when you open it again. Every question and answer is saved under **Earlier questions** with a link that reopens the video at that moment, so they work as notes. They're kept in the browser (up to 100) and can be deleted one by one or cleared.
 
