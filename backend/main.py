@@ -255,7 +255,8 @@ async def ask_question(req: AskRequest):
         contents.append(types.Part.from_bytes(data=raw_bytes, mime_type="image/jpeg"))
 
     try:
-        response = client.models.generate_content(model=GEMINI_MODEL, contents=contents)
+        # the async client, so one slow answer doesn't hold up every other request
+        response = await client.aio.models.generate_content(model=GEMINI_MODEL, contents=contents)
         answer = response.text.strip() if response.text else "No response from model."
     except Exception as exc:
         print(f"[Gemini error] {exc}")

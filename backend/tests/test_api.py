@@ -72,7 +72,7 @@ class FakeModels:
     def __init__(self):
         self.calls = []
 
-    def generate_content(self, model, contents):
+    async def generate_content(self, model, contents):
         self.calls.append(contents)
         return type("Response", (), {"text": "  An answer.  "})()
 
@@ -81,7 +81,8 @@ class FakeModels:
 def fake_gemini(client, monkeypatch):
     import main
     models = FakeModels()
-    monkeypatch.setattr(main, "get_gemini_client", lambda: type("Client", (), {"models": models})())
+    aio = type("Aio", (), {"models": models})()
+    monkeypatch.setattr(main, "get_gemini_client", lambda: type("Client", (), {"aio": aio})())
     return models
 
 
