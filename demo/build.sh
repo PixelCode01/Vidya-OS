@@ -6,7 +6,7 @@ set -e
 out=${1:-_site}
 rm -rf "$out"
 mkdir -p "$out/popup"
-cp demo/index.html "$out/"
+cp demo/index.html docs/walkthrough.mp4 docs/walkthrough.jpg "$out/"
 cp -r extension/popup.html extension/popup.js extension/styles.css extension/icons demo/chrome-shim.js backend/mock_syllabus.json "$out/popup/"
 sed -i 's#<script src="popup.js"></script>#<script src="chrome-shim.js"></script>\n  <script src="popup.js"></script>#' "$out/popup/popup.html"
 grep -q chrome-shim.js "$out/popup/popup.html"

@@ -5,7 +5,7 @@ name: Demo site
 on:
   push:
     branches: [main]
-    paths: ['extension/**', 'demo/**', 'backend/mock_syllabus.json', '.github/workflows/pages.yml']
+    paths: ['extension/**', 'demo/**', 'docs/walkthrough.*', 'backend/mock_syllabus.json', '.github/workflows/pages.yml']
   workflow_dispatch:
 
 permissions:

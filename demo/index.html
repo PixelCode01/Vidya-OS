@@ -3,29 +3,41 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Vidya-OS: try the popup</title>
+  <title>Vidya-OS: syllabus progress and lecture questions on YouTube</title>
   <link rel="icon" href="popup/icons/icon48.png">
   <style>
     body { margin: 0; background: #0e0e12; color: #e8e8f0; font: 15px/1.55 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; }
-    main { max-width: 900px; margin: 0 auto; padding: 40px 20px; display: flex; gap: 40px; flex-wrap: wrap; align-items: flex-start; }
+    header, main { max-width: 1100px; margin: 0 auto; padding: 0 20px; }
+    header { padding-top: 40px; }
+    header p { max-width: 760px; }
+    .video { margin: 24px 0 8px; border: 1px solid #2a2a3a; border-radius: 10px; overflow: hidden; background: #000; }
+    video { display: block; width: 100%; height: auto; }
+    .caption { color: #8a8aa0; font-size: 13px; margin: 0 0 40px; }
+    h2 { font-size: 19px; margin: 0 0 10px; }
+    main { display: flex; gap: 40px; flex-wrap: wrap; align-items: flex-start; padding-bottom: 48px; }
     .text { flex: 1 1 320px; }
     h1 { font-size: 26px; margin: 0 0 12px; }
     p { color: #b8b8cc; margin: 0 0 14px; }
     a { color: #a89cff; }
-    iframe { width: 380px; height: 600px; border: 1px solid #2a2a3a; border-radius: 10px; background: #0e0e12; flex: none; }
+    iframe { width: 380px; height: 540px; border: 1px solid #2a2a3a; border-radius: 10px; background: #0e0e12; flex: none; }
     button { font: inherit; color: #e8e8f0; background: #1e1e2a; border: 1px solid #2a2a3a; border-radius: 6px; padding: 6px 12px; cursor: pointer; }
     button:hover { border-color: #7c6aff; }
   </style>
 </head>
 <body>
+  <header>
+    <h1>Vidya-OS</h1>
+    <p>A Chrome extension for students who learn from YouTube. It tracks your progress through the semester syllabus, and while you watch a lecture you can ask Gemini about what's on screen: it sends a screenshot of the frame with your question.</p>
+    <p><a href="https://github.com/PixelCode01/Vidya-OS">Source and setup on GitHub</a></p>
+    <div class="video"><video src="walkthrough.mp4" poster="walkthrough.jpg" controls muted playsinline preload="metadata"></video></div>
+    <p class="caption">The installed extension and its backend, running locally: marking topics done, an exam countdown, adding a subject, and focus mode hiding YouTube's recommendations and comments.</p>
+  </header>
   <main>
     <div class="text">
-      <h1>Vidya-OS</h1>
-      <p>A Chrome extension that tracks your progress through a semester syllabus and answers questions about the YouTube lecture you're watching, using a screenshot of the frame.</p>
+      <h2>Try the popup</h2>
       <p>This is the extension's real popup running on a web page. Mark topics done, open a subject, set an exam date, add a subject of your own. The backend is replaced by a copy of its progress logic that saves to this browser, so your changes stay until you reset.</p>
       <p>Asking about a lecture needs the extension on a YouTube tab and the backend with a Gemini key, so that part only works once installed.</p>
       <p><button id="reset">Reset demo data</button></p>
-      <p><a href="https://github.com/PixelCode01/Vidya-OS">Source and setup on GitHub</a></p>
     </div>
     <iframe src="popup/popup.html" title="Vidya-OS popup"></iframe>
   </main>
